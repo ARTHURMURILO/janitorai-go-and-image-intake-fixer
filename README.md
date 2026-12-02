@@ -66,7 +66,7 @@ Deployment and rollback scripts: [`deploy/server/`](deploy/server/README.md).
 ## Quick start (5 minutes)
 
 ```bash
-git clone https://github.com/ARTHURMURILO/janitorai-go-and-image-intake-fixer
+git clone https://github.com/ArthurMurilo/janitorai-go-and-image-intake-fixer
 cd janitorai-go-and-image-intake-fixer
 python3 -m pip install -r requirements.txt      # flask, requests (+Pillow optional)
 

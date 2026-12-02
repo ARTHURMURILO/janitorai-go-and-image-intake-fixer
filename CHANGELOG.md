@@ -1,5 +1,13 @@
 # Changelog
 
+## JanitorKit 2.0.2 — 2026-12-02 (update-URL fix)
+
+- Fix the userscript `@updateURL`/`@downloadURL` case: GitHub raw URLs are case-sensitive and the
+  bundled URLs used `ARTHURMURILO` (404), so Tampermonkey auto-update had been silently failing.
+  They now use the canonical `ArthurMurilo` case; `@namespace` stays untouched so the installed
+  script keeps its identity. Older installs carry the broken URL in their own header and cannot
+  self-heal — reinstall once from `https://<tunnel>/intake.user.js` (v2.0.2), then auto-update works.
+
 ## Zen 3.0.2 + JanitorKit 2.0.1 — 2026-12-02
 
 - **Route harness is editable.** The model-editor card now has a "Proxy URL path" field prefilled

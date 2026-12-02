@@ -1,14 +1,14 @@
 // ==UserScript==
 // @name         JanitorAI: Real Image Intake (bridge companion)
 // @namespace    https://github.com/ARTHURMURILO/janitorai-go-and-image-intake-fixer
-// @version      2.0.1
+// @version      2.0.2
 // @description  Composer-first multimodal intake for JanitorAI via your own Zen bridge: attach images/audio/files/readable text docs, inline attachment tray, editable route harness, native-feeling settings.
 // @author       Arthur + DSH
 // @license      MIT
-// @homepageURL  https://github.com/ARTHURMURILO/janitorai-go-and-image-intake-fixer
-// @supportURL   https://github.com/ARTHURMURILO/janitorai-go-and-image-intake-fixer/issues
-// @updateURL    https://raw.githubusercontent.com/ARTHURMURILO/janitorai-go-and-image-intake-fixer/main/janitorai-image-intake.user.js
-// @downloadURL  https://raw.githubusercontent.com/ARTHURMURILO/janitorai-go-and-image-intake-fixer/main/janitorai-image-intake.user.js
+// @homepageURL  https://github.com/ArthurMurilo/janitorai-go-and-image-intake-fixer
+// @supportURL   https://github.com/ArthurMurilo/janitorai-go-and-image-intake-fixer/issues
+// @updateURL    https://raw.githubusercontent.com/ArthurMurilo/janitorai-go-and-image-intake-fixer/main/janitorai-image-intake.user.js
+// @downloadURL  https://raw.githubusercontent.com/ArthurMurilo/janitorai-go-and-image-intake-fixer/main/janitorai-image-intake.user.js
 // @match        https://janitorai.com/*
 // @match        https://*.janitorai.com/*
 // @grant        GM_getValue
