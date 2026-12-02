@@ -109,3 +109,5 @@ html, body { overflow-x: hidden; }
   .topbar .meta { gap: 8px; }
   main { padding: 10px; }
 }
+/* long paths: wrap at slashes instead of breaking mid-word */
+.kv .v, .kv dd, .kv td { overflow-wrap: anywhere; word-break: normal; }

@@ -1,9 +1,11 @@
-> **2026 rewrite in progress.** The project is being rebuilt as **JanitorAI Zen**: a composer-first
-> browser layer (JanitorKit, v2.0) plus a Rust companion service (`zen`) with a control panel,
-> content-addressed image store, multimodal intake and request diagnostics. Current bridge is
-> **2.10** (the model-name-routing 401 fix lives there). Start at [`docs/PLAN.md`](docs/PLAN.md);
-> the browser layer has its own [`browser/README.md`](browser/README.md) and the JanitorAI DOM/API
-> maps live in [`docs/jai/`](docs/jai/DOM.md).
+> **2026 rewrite, now live.** The project is **JanitorAI Zen**: a composer-first browser layer
+> (JanitorKit 2.0) plus a Rust companion service (`zen` 3.0) with a loopback control panel,
+> multimodal intake, sha256 image dedupe and request diagnostics. The live tunnel runs the Rust
+> companion; the Python bridge 2.11 remains in the repo as the reference and one-command rollback.
+> Start at [`docs/PLAN.md`](docs/PLAN.md); the browser layer has its own
+> [`browser/README.md`](browser/README.md), the Rust contract is
+> [`docs/protocol/bridge-v3.md`](docs/protocol/bridge-v3.md), and the JanitorAI DOM/API maps live in
+> [`docs/jai/`](docs/jai/DOM.md).
 
 Hi! So i made this server + userscript to fix two problems!
 
@@ -41,6 +43,25 @@ together:
 2. **`janitorai-image-intake.user.js`**: a Tampermonkey companion (v1.8.0)
    that adds attach buttons, drag & drop, and in-chat rendering of image
    links. Pure UX: the bridge works without it.
+
+## Rust companion (live deployment)
+
+```bash
+export PATH=$HOME/.cargo/bin:$PATH
+cargo build --release --workspace          # -> target/release/zen (single binary)
+cargo test --workspace                     # 143 tests
+target/release/zen doctor --key-stdin      # config + per-slot {base}/models probe
+target/release/zen check-config --json     # effective route map
+target/release/zen serve                   # public :8081 + loopback control panel :8082
+# control panel: http://127.0.0.1:8082/control   userscript: /intake.user.js
+```
+
+Environment variables are documented in [`docs/protocol/bridge-v3.md`](docs/protocol/bridge-v3.md)
+and mirror the Python bridge. The Rust companion keeps the same wire contract; `tests/duel` replays
+a golden corpus recorded from the Python bridge against both. `zen migrate-store --dry-run` verifies
+(and reports duplicates in) an existing flat image store before a cutover; the store itself keeps
+working with old `/img/<id>` links and now dedupes identical uploads by sha256.
+Deployment and rollback scripts: [`deploy/server/`](deploy/server/README.md).
 
 ## Quick start (5 minutes)
 

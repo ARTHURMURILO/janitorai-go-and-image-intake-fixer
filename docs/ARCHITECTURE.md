@@ -19,7 +19,7 @@ JanitorAI:
                                      │ chat completions to the configured proxy origin
                                      │ (tunnel URL) + GM_xmlhttpRequest for companion calls
                                      ▼
-  [live] Python bridge 2.11          [built/in progress] Rust `zen` companion 3.x
+  [legacy/rollback] Python bridge 2.11   [live] Rust `zen` companion 3.0.0
   zen-cors-proxy.py (Flask)          crates/zen-core + zen-server + zen-cli
   - route slots, CORS, streaming     - same HTTP contract, axum/tokio/reqwest/image
   - image + opt-in audio/file intake - multimodal pipeline, CAS store + sqlite, tracing
@@ -83,8 +83,9 @@ replaces it cleanly.
 Safety: markdown is the source of truth; composer mount degrades to a floating fallback; the API key
 is only read from the proxy editor for an explicit route test and is never stored or logged.
 
-### 3.2 Python bridge 2.11 (`zen-cors-proxy.py`) — [live]
-The deployed implementation on `server-arthur`, kept working while the Rust port is built.
+### 3.2 Python bridge 2.11 (`zen-cors-proxy.py`) — [legacy / rollback]
+The reference implementation and one-command rollback on `server-arthur`; the tunnel now
+points at the Rust companion (`deploy/server/rollback-python.sh` restores this).
 
 - Public listener `:8081` behind the tunnel: proxy catch-all, `/healthz`, `/capabilities`,
   `/route/preview`, `/img/*`, `/intake.user.js`.
@@ -97,12 +98,12 @@ The deployed implementation on `server-arthur`, kept working while the Rust port
   + owner-key binding when `IMAGE_UPLOAD_TOKEN` is set.
 - Diagnostics: request ids, `X-Zen-*` headers, ring buffer with redacted error bodies/hints.
 
-### 3.3 Rust `zen` companion (`crates/`) — [built, parity in progress]
+### 3.3 Rust `zen` companion (`crates/`) — [live]
 Workspace: `zen-core` (library), `zen-server` (axum binary + admin listener), `zen-cli`
 (`serve`/`doctor`/`migrate-store`). Goals: single binary, correct streaming, first-class diagnostics,
 content-addressed store with dedupe, multimodal capability registry, control panel, debug vault.
-The Python bridge remains the reference until a dual-run corpus proves parity; then the tunnel origin
-is repointed and the Python process retired.
+Parity was proven with a golden corpus recorded from the Python bridge (99/99 duel checks) plus
+143 Rust tests before the tunnel was repointed; the Python process remains as a rollback path.
 
 ### 3.4 Mapping framework — [partial]
 - `tools/probe/extract_bundle.py` maps the public JanitorAI bundle: real class families, stable
@@ -144,10 +145,11 @@ The most important ones:
 
 ## 6. Deployment & rollback
 
-**[live]** `server-arthur`: ngrok tunnel → `python3 zen-cors-proxy.py 8081` (log
-`~/logs/zen-proxy-stdout.log`, rotating `~/logs/zen-bridge.log`). The bridge was restarted
-remotely during this build; the previous binaries are kept as timestamped backups next to the
-script.
+**[live]** `server-arthur`: ngrok tunnel → `~/zen/zen serve --port 8081 --admin-port 8082`
+(log `~/logs/zen-rust.log`; start/rollback scripts in `~/zen/`, mirrored in `deploy/server/`).
+The previous Python bridge and timestamped backups are kept on disk; `rollback-python.sh` swaps
+back on the same port without touching the tunnel. The admin listener is loopback-only and was
+verified through an SSH tunnel (panel audit 99/100 on desktop and mobile).
 
 **[planned]** Rust binary: systemd unit (not tmux), admin listener `127.0.0.1:8082`, data dir with
 0600 secrets, `zen doctor` before/after deploy, dual-run corpus report, one-command rollback to the
