@@ -1,3 +1,10 @@
+> **2026 rewrite in progress.** The project is being rebuilt as **JanitorAI Zen**: a composer-first
+> browser layer (JanitorKit, v2.0) plus a Rust companion service (`zen`) with a control panel,
+> content-addressed image store, multimodal intake and request diagnostics. Current bridge is
+> **2.10** (the model-name-routing 401 fix lives there). Start at [`docs/PLAN.md`](docs/PLAN.md);
+> the browser layer has its own [`browser/README.md`](browser/README.md) and the JanitorAI DOM/API
+> maps live in [`docs/jai/`](docs/jai/DOM.md).
+
 Hi! So i made this server + userscript to fix two problems!
 
 First was that the JanitorAI proxy doesn't directly work with OpenCodeGO and https://hemmingway.io/ (their AI model), so at first i made it to fix those two.
@@ -59,8 +66,8 @@ then:
    browser (Tampermonkey offers to install), or install
    `janitorai-image-intake.user.js` from this repo. It updates itself from
    GitHub once installed.
-3. Open a chat → buttons appear top-right (📎 attach · 🔗 paste link ·
-   🖼 settings). Your first chat message teaches the script your bridge URL
+3. Open a chat → the attach button lives in the composer (the 1.x floating cluster is replaced in
+   JanitorKit 2.0; it remains only as a fallback). Your first chat message teaches the script your bridge URL
    (verified and pinned from then on); your device then binds itself
    automatically from the page's own API traffic, so throwaway messages are
    never needed again. Attach away.
@@ -334,10 +341,13 @@ fixes that followed it):
 ## Tests
 
 ```bash
-python3 test_imgintake.py        # intake transform: dedupe, cap-4, localization
-python3 test_security.py         # one check per audit finding (C1…M4)
-python3 test_bootstrap_unit.py   # token gate: bind, forgery, TTL, owner key
-npm i && npm run test:render     # userscript renderer/drag-drop (jsdom)
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/python test_imgintake.py      # intake transform: dedupe, cap-4, localization
+.venv/bin/python test_security.py       # one check per audit finding (C1…M4)
+.venv/bin/python test_bootstrap_unit.py # token gate: bind, forgery, TTL, owner key
+.venv/bin/python test_routing.py        # 2.10 routing + diagnostics (the 401 regression)
+npm i && npm run test:render            # 1.x userscript renderer/drag-drop (jsdom)
+cd browser && npm install && npm test && npm run build   # JanitorKit 2.0 + mock page
 
 # live checks (need a running bridge; BASE/ZEN_DIR override the defaults)
 ./test_imghost.sh   ./test_json_upload.sh   ./test_live_intake.sh   ./test_bootstrap.sh

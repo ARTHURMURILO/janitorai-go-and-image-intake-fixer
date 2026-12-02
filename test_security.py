@@ -315,15 +315,29 @@ check("ROUTE /hemmingway models list follows the slot",
       str(_fwd_seen.get("url", "")).startswith("https://hemmingway.io/v1/models"),
       _fwd_seen.get("url"))
 
+# 2.10: model-name routing is OFF by default. This is the regression test for
+# the 2026-12-02 incident, where an OpenCode-Go-hosted MiMo model caused the
+# bridge to send the OpenCode key to Xiaomi's API and JanitorAI showed a
+# bogus "401 Invalid API Key".
 _post("/v1/chat/completions", {"model": "deepseek-chat", "messages": []})
-check("ROUTE deepseek model name self-routes on a generic /v1",
-      str(_fwd_seen.get("url", "")).startswith("https://api.deepseek.com/"),
+check("ROUTE model name does NOT self-route on /v1 by default",
+      str(_fwd_seen.get("url", "")).startswith("https://opencode.ai/"),
       _fwd_seen.get("url"))
 
 _post("/v1/chat/completions", {"model": "mimo-v2.6-pro", "messages": []})
-check("ROUTE mimo model name self-routes on a generic /v1",
-      str(_fwd_seen.get("url", "")).startswith("https://api.xiaomimimo.com/"),
+check("ROUTE mimo model name does NOT self-route on /v1 by default",
+      str(_fwd_seen.get("url", "")).startswith("https://opencode.ai/"),
       _fwd_seen.get("url"))
+
+# ...but the old convenience is still available when deliberately enabled.
+m.MODEL_ROUTING = True
+try:
+    _post("/v1/chat/completions", {"model": "mimo-v2.6-pro", "messages": []})
+    check("ROUTE opt-in model routing selects the prefix's slot",
+          str(_fwd_seen.get("url", "")).startswith("https://api.xiaomimimo.com/"),
+          _fwd_seen.get("url"))
+finally:
+    m.MODEL_ROUTING = False
 
 r = client.post("/custom1/v1/chat/completions", json=_fwd_body)
 check("ROUTE unset custom slot 404s (nothing configured behind it)",

@@ -24,3 +24,22 @@ zephyr_send_images.user.js
 Thumbs.db
 .vscode/
 .idea/
+
+# Rust workspace (crates/)
+target/
+**/target/
+
+# Browser layer dev deps / local build caches
+browser/node_modules/
+browser/.esbuild/
+
+# Python venv used for tests and probes
+.venv/
+
+# Probe captures and generated evidence (may contain private chat text)
+/captures/
+*.capture.json
+
+# Local dev scratch
+/tmp/
+zen-mock-server.log

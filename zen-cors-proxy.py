@@ -42,20 +42,38 @@ import sys
 import threading
 import time
 import urllib.parse
+import itertools
 import uuid
-from collections import OrderedDict
+from collections import OrderedDict, deque
 from datetime import datetime, timezone
 
 import requests
 from flask import Flask, Response, request as flask_req
 
-VERSION = "2.9"
+VERSION = "2.10"
 PORT = int(os.environ.get("PORT", sys.argv[1] if len(sys.argv) > 1 else 8081))
 PROXY_UA = os.environ.get("PROXY_USER_AGENT", "janitorai-bridge/" + VERSION)
 SESSION_FILE = os.environ.get(
     "SESSION_FILE", os.path.expanduser("~/.zen-proxy-default-session")
 )
 LOG_LEVEL = os.environ.get("LOG_LEVEL", "INFO").upper()
+
+# --- 2.10: routing safety + diagnostics -----------------------------------
+# Model-name self-routing was added in 2.9 as a convenience, but gateways
+# (OpenCode Go) serve other vendors' model names (MiMo-*, deepseek-*), so it
+# silently forwarded those requests — and the user's key — to unrelated APIs
+# (the "401 Invalid API Key with a valid key" bug of 2026-12-02). Default OFF;
+# explicit path slots (/xiaomi/v1, /deepseek/v1) and key prefixes still route.
+MODEL_ROUTING = os.environ.get("ZEN_MODEL_ROUTING", "0").lower() in (
+    "1", "true", "yes", "on")
+# Append route context to upstream error messages so JanitorAI's chat shows
+# WHY a request failed, not just the upstream text. Set 0 for raw passthrough.
+ERROR_ENRICH = os.environ.get("ZEN_ERROR_ENRICH", "1").lower() not in (
+    "0", "false", "no", "off")
+# Owner gate for /debug/*: loopback/private peer with no proxy headers passes;
+# a remote caller needs this token in X-Zen-Debug-Token (constant time).
+DEBUG_TOKEN = os.environ.get("ZEN_DEBUG_TOKEN", "").strip()
+DEBUG_RING = max(10, int(os.environ.get("ZEN_DEBUG_RING", "200")))
 
 # ---------------------------------------------------------------------------
 # Provider registry.
@@ -865,6 +883,11 @@ def cors_headers():
         "Access-Control-Allow-Methods": "GET, POST, PUT, DELETE, PATCH, OPTIONS",
         # Allow everything JanitorAI/browser might send, incl. session header.
         "Access-Control-Allow-Headers": "*",
+        # 2.10: let the companion userscript read the route decision from the
+        # page's own fetch response (request id, slot, reason, upstream status).
+        "Access-Control-Expose-Headers": (
+            "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, "
+            "X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake"),
         "Access-Control-Max-Age": "86400",
     }
 
@@ -899,6 +922,261 @@ def json_resp(obj, status=200, cors=True):
     h.pop("Access-Control-Max-Age", None)
     h["Content-Type"] = "application/json"
     return Response(json.dumps(obj), status=status, headers=h)
+
+
+# ===========================================================================
+# 2.10 diagnostics: request ids, a redacted ring buffer of upstream attempts,
+# owner-only introspection, and human hints for 401/failed requests.
+#
+# This exists because the 2.9 bridge could only log "401 (165b)" — it kept no
+# model, route reason, key fingerprint or upstream error body, so a wrong-slot
+# 401 was indistinguishable from an expired key. Everything here is bounded,
+# redacted and disabled for unauthenticated remote callers.
+# ===========================================================================
+_STARTED_AT = time.time()
+_REQ_COUNTER = itertools.count(1)
+_DIAG_LOCK = threading.Lock()
+_DIAG_RING = deque(maxlen=DEBUG_RING)
+_LAST_SUCCESS = {}          # key fingerprint -> {"slot","ts","model"}
+_LAST_401 = deque(maxlen=5)  # distinct recent 401 summaries
+
+
+def new_request_id():
+    """Short, log-friendly correlation id (monotonic prefix + random suffix)."""
+    return "%04x%08x" % (next(_REQ_COUNTER) & 0xFFFF, int.from_bytes(
+        os.urandom(4), "big"))
+
+
+def key_fingerprint(auth_value):
+    """Non-secret identity of the caller's key: first 8 hex of sha256(token)."""
+    token = bearer_token(auth_value)
+    if not token:
+        return "none"
+    return hashlib.sha256(token.encode()).hexdigest()[:8]
+
+
+def body_facts(body_bytes):
+    """(model, wants_stream, message_count, parsed) from a request body."""
+    if not body_bytes:
+        return "", False, 0, None
+    try:
+        parsed = json.loads(body_bytes)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return "", False, 0, None
+    if not isinstance(parsed, dict):
+        return "", False, 0, None
+    model = str(parsed.get("model") or "")
+    stream = parsed.get("stream") is True
+    msgs = parsed.get("messages")
+    count = len(msgs) if isinstance(msgs, list) else 0
+    return model, stream, count, parsed
+
+
+_REDACT_PATTERNS = (
+    (re.compile(r"(?i)(bearer\s+)[A-Za-z0-9._\-]{6,}"), r"\1[redacted]"),
+    (re.compile(r"\b(sk|oc_sk|hemmingway_live|ry)[-_][A-Za-z0-9._\-]{4,}"),
+     "[redacted]"),
+)
+
+
+def redact_text(text, limit=4096):
+    """Mask credential-looking strings and truncate. Never returns a key."""
+    if not text:
+        return ""
+    if isinstance(text, bytes):
+        text = text.decode("utf-8", "replace")
+    out = str(text)
+    for pat, repl in _REDACT_PATTERNS:
+        out = pat.sub(repl, out)
+    if len(out) > limit:
+        out = out[:limit] + "…(truncated)"
+    return out
+
+
+def diag_record(entry):
+    with _DIAG_LOCK:
+        _DIAG_RING.append(entry)
+        status = entry.get("upstream_status")
+        if status == 401:
+            summary = {
+                "req_id": entry.get("req_id"),
+                "ts": entry.get("ts"),
+                "slot": entry.get("slot"),
+                "route_reason": entry.get("route_reason"),
+                "model": entry.get("model"),
+                "key_fp": entry.get("key_fp"),
+                "upstream_url": entry.get("upstream_url"),
+                "upstream_body": entry.get("upstream_body"),
+                "hints": entry.get("hints") or [],
+            }
+            if not any(x.get("key_fp") == summary["key_fp"]
+                       and x.get("slot") == summary["slot"]
+                       and x.get("upstream_body") == summary["upstream_body"]
+                       for x in _LAST_401):
+                _LAST_401.appendleft(summary)
+
+
+def note_success(slot, keyfp, model):
+    if keyfp and keyfp != "none":
+        with _DIAG_LOCK:
+            _LAST_SUCCESS[keyfp] = {
+                "slot": slot, "ts": time.time(), "model": model}
+
+
+def last_success_slot(keyfp):
+    with _DIAG_LOCK:
+        rec = _LAST_SUCCESS.get(keyfp)
+        return rec["slot"] if rec else None
+
+
+def error_hints(slot, reason, model, keyfp, status, upstream_suffix=""):
+    """Human explanations for a failed upstream exchange (shown in the chat,
+    the debug ring and the control panel)."""
+    hints = []
+    prev = last_success_slot(keyfp)
+    if status in (401, 403) and prev and prev != slot:
+        hints.append(
+            "this key last succeeded on %r but the request was routed to %r "
+            "(%s) — the key probably belongs to a different provider"
+            % (prev, slot, reason))
+    if reason.startswith("model-prefix"):
+        hints.append(
+            "the slot was chosen by model-name self-routing (%r) — pin the "
+            "provider with an explicit path such as /deepseek/v1 or /xiaomi/v1, "
+            "or leave ZEN_MODEL_ROUTING=0" % model)
+    if status == 401:
+        hints.append(
+            "upstream rejected the API key (invalid/expired key, wrong provider "
+            "for this key, or a key type the plan does not cover)")
+    elif status == 403:
+        hints.append(
+            "upstream accepted transport but refused this key/plan (e.g. "
+            "OpenCode 'EntitlementError' means the key has no active Go plan)")
+    elif status == 404:
+        hints.append(
+            "upstream path or model not found — check the model name and the "
+            "path prefix in JanitorAI's proxy URL")
+    if upstream_suffix and upstream_suffix not in ("/chat/completions",):
+        hints.append("upstream suffix was %r" % upstream_suffix)
+    return hints
+
+
+def enrich_error_object(parsed, slot, reason, model, keyfp, status,
+                        req_id, upstream_url, upstream_suffix=""):
+    """Append a compact `[zen: …]` explanation to a JSON error message.
+
+    We keep the upstream status and the original message; the note only says
+    where the request went and why, which is exactly what was missing during
+    the 2026-12-02 wrong-slot 401. If the JSON has no obvious message field the
+    object is returned untouched.
+    """
+    if not isinstance(parsed, dict):
+        return parsed
+    container = None
+    message = None
+    err = parsed.get("error")
+    if isinstance(err, dict) and isinstance(err.get("message"), str):
+        container, message = err, err["message"]
+    elif isinstance(parsed.get("message"), str):
+        container, message = parsed, parsed["message"]
+    elif isinstance(parsed.get("detail"), str):
+        container, message = parsed, parsed["detail"]
+    if container is None or message is None:
+        return parsed
+    hints = error_hints(slot, reason, model, keyfp, status, upstream_suffix)
+    bits = ["routed to %s because %s" % (slot, reason)]
+    if model:
+        bits.append("model %s" % model)
+    if upstream_url:
+        display = upstream_url.split("//", 1)[-1]
+        if upstream_suffix and display.endswith(upstream_suffix):
+            display = display[: -len(upstream_suffix)]
+        bits.append("upstream %s%s answered %s"
+                    % (display, upstream_suffix or "", status))
+    if hints:
+        bits.append(hints[0])
+    note = "[zen: " + "; ".join(bits) + " | req " + req_id + "]"
+    container["message"] = message.rstrip() + "  " + note
+    return parsed
+
+
+def diag_entry(req_id, method, path, extra):
+    entry = {
+        "req_id": req_id,
+        "ts": datetime.now(timezone.utc).isoformat(),
+        "method": method,
+        "path": path,
+        "slot": None,
+        "route_reason": None,
+        "model": "",
+        "stream": False,
+        "messages": 0,
+        "key_fp": "none",
+        "forward": False,
+        "upstream_url": None,
+        "upstream_status": None,
+        "upstream_content_type": None,
+        "upstream_body": None,
+        "upstream_headers": {},
+        "duration_ms": None,
+        "hints": [],
+    }
+    entry.update(extra or {})
+    return entry
+
+
+def _diag_owner_ok():
+    """Loopback/private peer with no proxy headers, or the debug token."""
+    tok = flask_req.headers.get("X-Zen-Debug-Token", "")
+    if DEBUG_TOKEN and tok and hmac.compare_digest(tok, DEBUG_TOKEN):
+        return True
+    if flask_req.headers.get("X-Forwarded-For"):
+        return False  # arrived through a tunnel/proxy: not the owner path
+    try:
+        addr = ipaddress.ip_address(_client_ip())
+    except ValueError:
+        return False
+    return addr.is_loopback or addr.is_private
+
+
+def _diag_404():
+    # 404 (not 403) so a stranger cannot tell whether /debug exists.
+    return json_resp({"error": {"message": "Not found",
+                                "type": "invalid_request_error"}}, 404)
+
+def _zen_headers(req_id, slot, reason, keyfp, upstream_status=None):
+    """Non-secret routing metadata attached to every proxied response.
+
+    Exposed via CORS so the page's own fetch (and the companion userscript)
+    can read which slot answered and why — the missing piece in 2.9.
+    """
+    h = {
+        "X-Zen-Request-Id": req_id or "",
+        "X-Zen-Slot": slot or "",
+        "X-Zen-Route-Reason": reason or "",
+        "X-Zen-Key-Fp": keyfp or "none",
+    }
+    if upstream_status is not None:
+        h["X-Zen-Upstream-Status"] = str(upstream_status)
+    return h
+
+
+def _diag_json(obj, status, entry):
+    h = _zen_headers(entry.get("req_id"), entry.get("slot"),
+                     entry.get("route_reason"), entry.get("key_fp"),
+                     entry.get("upstream_status"))
+    resp_h = cors_headers()
+    resp_h.pop("Access-Control-Max-Age", None)
+    resp_h.update(h)
+    resp_h["Content-Type"] = "application/json"
+    return Response(json.dumps(obj), status=status, headers=resp_h)
+
+
+def _maybe_record_last_401(entry):
+    """Kept for call-site symmetry; diag_record() already keeps the summaries."""
+    return None
+
+
 
 
 @app.route("/", methods=["GET"])
@@ -962,13 +1240,31 @@ def strip_api_prefix(full, method=None, body_bytes=None):
     return None
 
 
-def resolve_route(path, auth_value, body_bytes, incoming_headers, method=None):
-    """Pick the provider for this request.
+def _model_prefix_hit(model):
+    """(slot, prefix) whose model_prefixes match this model name, or (None,None)."""
+    m = (model or "").strip().lower()
+    if not m:
+        return None, None
+    for key, cfg in UPSTREAMS.items():
+        for p in cfg.get("model_prefixes", ()):
+            if m.startswith(p):
+                return key, p
+    return None, None
+
+
+def resolve_route_ex(path, auth_value, body_bytes, incoming_headers, method=None):
+    """Pick the provider for this request, and say WHY.
 
     Order matters: an explicit URL prefix or header beats key sniffing, so a
     client that cannot change its key can still be pinned to a provider.
 
-    Returns (provider_key, upstream_suffix) or (None, None) if unroutable.
+    Model-name routing is deliberately OFF by default (2.10). Gateways such as
+    OpenCode Go serve other vendors' model names (MiMo-*, deepseek-*), so the
+    2.9 behaviour silently forwarded a Go key to Xiaomi/DeepSeek's API — the
+    "401 Invalid API Key with a valid key" incident of 2026-12-02. Set
+    ZEN_MODEL_ROUTING=1 to re-enable it deliberately.
+
+    Returns (provider_key, upstream_suffix, reason) or (None, None, None).
     """
     full = "/" + path if path else "/"
 
@@ -978,7 +1274,7 @@ def resolve_route(path, auth_value, body_bytes, incoming_headers, method=None):
             if full == p or full.startswith(p + "/"):
                 suffix = strip_api_prefix(full[len(p):] or "/", method, body_bytes)
                 if suffix is not None:
-                    return key, suffix
+                    return key, suffix, "path:%s" % p
 
     # 2. Explicit header, e.g. X-Upstream: hemmingway
     hdr = (incoming_headers.get("X-Upstream")
@@ -986,7 +1282,7 @@ def resolve_route(path, auth_value, body_bytes, incoming_headers, method=None):
     if hdr in UPSTREAMS:
         suffix = strip_api_prefix(full, method, body_bytes)
         if suffix is not None:
-            return hdr, suffix
+            return hdr, suffix, "header:x-upstream"
 
     # 3. API key prefix — lets one ngrok URL serve every provider with no
     #    per-provider path. This is the normal path for JanitorAI.
@@ -995,29 +1291,84 @@ def resolve_route(path, auth_value, body_bytes, incoming_headers, method=None):
         if cfg["key_prefix"] and token.startswith(cfg["key_prefix"]):
             suffix = strip_api_prefix(full, method, body_bytes)
             if suffix is not None:
-                return key, suffix
+                return key, suffix, "key-prefix:%s" % cfg["key_prefix"]
 
-    # 4. Model name in the body (covers clients that send a generic /v1 URL
-    #    but the model itself says which API it belongs to: deepseek-*,
-    #    mimo-*, hemmingway-* ...).
-    if body_bytes:
+    # 4. Model name in the body — OPT-IN ONLY (see docstring). Kept for users
+    #    who really want "generic URL + model says the provider".
+    if MODEL_ROUTING and body_bytes:
         try:
             parsed = json.loads(body_bytes)
             if isinstance(parsed, dict):
-                model = str(parsed.get("model") or "").lower()
-                for key, cfg in UPSTREAMS.items():
-                    if any(model.startswith(p) for p in cfg.get("model_prefixes", ())):
-                        suffix = strip_api_prefix(full, method, body_bytes)
-                        if suffix is not None:
-                            return key, suffix
+                model = str(parsed.get("model") or "")
+                mkey, mprefix = _model_prefix_hit(model)
+                if mkey:
+                    suffix = strip_api_prefix(full, method, body_bytes)
+                    if suffix is not None:
+                        return mkey, suffix, "model-prefix:%s" % mprefix
         except (json.JSONDecodeError, UnicodeDecodeError):
             pass
 
     # 5. Default provider.
     suffix = strip_api_prefix(full, method, body_bytes)
     if suffix is not None:
-        return DEFAULT_PROVIDER, suffix
-    return None, None
+        return DEFAULT_PROVIDER, suffix, "default"
+    return None, None, None
+
+
+def resolve_route(path, auth_value, body_bytes, incoming_headers, method=None):
+    """Backwards-compatible (slot, suffix) wrapper around resolve_route_ex."""
+    key, suffix, _reason = resolve_route_ex(
+        path, auth_value, body_bytes, incoming_headers, method)
+    return key, suffix
+
+
+def preview_route(path, method, body_bytes, auth_value="", incoming_headers=None):
+    """Dry-run routing decision for /route/preview and the editor harness.
+
+    Never forwards anything and never echoes the key — only a fingerprint.
+    """
+    incoming_headers = incoming_headers or {}
+    display_path = "/" + str(path or "").lstrip("/")
+    slot, suffix, reason = resolve_route_ex(
+        display_path.lstrip("/"), auth_value, body_bytes,
+        incoming_headers, method)
+    model, stream, nmsg, _parsed = body_facts(body_bytes)
+    keyfp = key_fingerprint(auth_value)
+    mslot, mprefix = _model_prefix_hit(model)
+    warnings = []
+    if mslot and not MODEL_ROUTING and slot != mslot:
+        warnings.append(
+            "model %r matches the %r slot's model prefix %r, but model-name "
+            "routing is disabled; this request goes to %r. Use an explicit "
+            "path like %s/v1 if you meant %r."
+            % (model, mslot, mprefix, slot or DEFAULT_PROVIDER,
+               UPSTREAMS[mslot]["paths"][0], mslot))
+    if mslot and MODEL_ROUTING and slot == mslot:
+        warnings.append(
+            "model-name self-routing is ON and selected %r because the model "
+            "starts with %r. A key for a different provider will 401 here."
+            % (mslot, mprefix))
+    if auth_value and not bearer_token(auth_value):
+        warnings.append("Authorization header is present but not a bearer token")
+    if slot is None:
+        warnings.append("no route matches this path/method")
+    return {
+        "ok": slot is not None,
+        "path": path,
+        "method": method or "GET",
+        "slot": slot,
+        "upstream_suffix": suffix,
+        "reason": reason,
+        "model": model,
+        "stream": stream,
+        "messages": nmsg,
+        "key_fp": keyfp,
+        "model_routing": MODEL_ROUTING,
+        "model_prefix_match": ({"slot": mslot, "prefix": mprefix}
+                               if mslot else None),
+        "warnings": warnings,
+    }
+
 
 
 @app.route("/models", methods=["GET"])
@@ -1401,60 +1752,269 @@ def img_get(name):
                     headers=_static_headers())
 
 
+
+# ---------------------------------------------------------------------------
+# 2.10 route preview + capabilities (public, cheap, no forwarding)
+# ---------------------------------------------------------------------------
+@app.route("/capabilities", methods=["GET"])
+def capabilities():
+    """Feature advertisement for the companion userscript / control panel."""
+    return json_resp({
+        "ok": True,
+        "v": VERSION,
+        "features": {
+            "images": IMAGE_INTAKE,
+            "audio": False,
+            "files": False,
+            "video": False,
+            "model_routing": MODEL_ROUTING,
+            "error_enrich": ERROR_ENRICH,
+            "diagnostics": True,
+            "route_preview": True,
+        },
+        "limits": {
+            "max_images": IMAGE_INTAKE_MAX_IMAGES,
+            "max_dim": IMAGE_INTAKE_MAX_DIM,
+            "max_image_bytes": IMAGE_INTAKE_MAX_BYTES,
+            "last_n": IMAGE_INTAKE_LAST_N,
+        },
+        "store": {"open": os.environ.get("IMAGE_UPLOAD_TOKEN", "").lower()
+                  in ("", "off", "0", "false", "no")},
+    })
+
+
+def _preview_from_request():
+    payload = flask_req.get_json(silent=True) or {}
+    path = str(payload.get("path") or "/v1/chat/completions")
+    method = str(payload.get("method") or "POST").upper()
+    model = str(payload.get("model") or "")
+    hdrs = payload.get("headers") or {}
+    auth = (hdrs.get("Authorization") or hdrs.get("authorization")
+            or payload.get("authorization") or "")
+    raw_body = payload.get("body")
+    if isinstance(raw_body, dict):
+        body_bytes = json.dumps(raw_body).encode()
+    elif isinstance(raw_body, str):
+        body_bytes = raw_body.encode()
+    else:
+        msgs = payload.get("messages")
+        if not isinstance(msgs, list) or not msgs:
+            msgs = [{"role": "user", "content": "ping"}]
+        body_bytes = json.dumps({"model": model, "messages": msgs,
+                                 "stream": bool(payload.get("stream"))}
+                                ).encode()
+    return path, method, body_bytes, auth, hdrs
+
+
+@app.route("/route/preview", methods=["POST", "GET"])
+def route_preview_public():
+    """Dry-run: which slot would this URL/model/key combination use, and why?
+
+    Public on purpose: it forwards nothing, echoes no secret and is what the
+    model-editor harness in the userscript calls while you edit a proxy config.
+    """
+    path, method, body_bytes, auth, hdrs = _preview_from_request()
+    return json_resp(preview_route(path, method, body_bytes, auth, hdrs))
+
+
+# ---------------------------------------------------------------------------
+# 2.10 diagnostics (owner-only; loopback/private peer or X-Zen-Debug-Token)
+# ---------------------------------------------------------------------------
+@app.route("/debug/ping", methods=["GET"])
+def debug_ping():
+    if not _diag_owner_ok():
+        return _diag_404()
+    return json_resp({"ok": True, "v": VERSION,
+                      "uptime_s": int(time.time() - _STARTED_AT)})
+
+
+@app.route("/debug/last", methods=["GET"])
+def debug_last():
+    if not _diag_owner_ok():
+        return _diag_404()
+    try:
+        n = max(1, min(100, int(flask_req.args.get("n", "20"))))
+    except ValueError:
+        n = 20
+    errors_only = flask_req.args.get("errors") in ("1", "true", "yes")
+    with _DIAG_LOCK:
+        entries = list(_DIAG_RING)
+    if errors_only:
+        entries = [e for e in entries
+                   if (e.get("upstream_status") or 0) >= 400
+                   or (e.get("upstream_status") or 0) < 0]
+    return json_resp({"ok": True, "count": len(entries),
+                      "entries": entries[-n:]})
+
+
+@app.route("/debug/requests/<req_id>", methods=["GET"])
+def debug_request(req_id):
+    if not _diag_owner_ok():
+        return _diag_404()
+    with _DIAG_LOCK:
+        for e in _DIAG_RING:
+            if e.get("req_id") == req_id:
+                return json_resp({"ok": True, "entry": e})
+    return json_resp({"ok": False, "error": "unknown req_id"}, 404)
+
+
+@app.route("/debug/last401", methods=["GET"])
+def debug_last401():
+    if not _diag_owner_ok():
+        return _diag_404()
+    with _DIAG_LOCK:
+        items = list(_LAST_401)
+    return json_resp({"ok": True, "count": len(items), "items": items})
+
+
+@app.route("/debug/config", methods=["GET"])
+def debug_config():
+    if not _diag_owner_ok():
+        return _diag_404()
+    warnings = []
+    if MODEL_ROUTING:
+        warnings.append("ZEN_MODEL_ROUTING is ON: model names can override the "
+                        "URL path and send a key to another provider")
+    if not IMAGE_PUBLIC_HOST:
+        warnings.append("IMAGE_PUBLIC_HOST is unset: uploaded links are relative")
+    if not DEBUG_TOKEN:
+        warnings.append("ZEN_DEBUG_TOKEN is unset: /debug is loopback-only")
+    if os.environ.get("IMAGE_UPLOAD_TOKEN"):
+        mode = os.environ["IMAGE_UPLOAD_TOKEN"].lower()
+        if mode not in ("off", "0", "false", "no"):
+            warnings.append("token mode is enabled for uploads")
+    return json_resp({
+        "ok": True,
+        "v": VERSION,
+        "pid": os.getpid(),
+        "uptime_s": int(time.time() - _STARTED_AT),
+        "started_at": datetime.fromtimestamp(_STARTED_AT,
+                                             timezone.utc).isoformat(),
+        "flags": {
+            "MODEL_ROUTING": MODEL_ROUTING,
+            "ERROR_ENRICH": ERROR_ENRICH,
+            "DEBUG_TOKEN_set": bool(DEBUG_TOKEN),
+            "DEBUG_RING": DEBUG_RING,
+            "IMAGE_INTAKE": IMAGE_INTAKE,
+            "IMAGE_INTAKE_MAX_IMAGES": IMAGE_INTAKE_MAX_IMAGES,
+            "IMAGE_INTAKE_MAX_DIM": IMAGE_INTAKE_MAX_DIM,
+            "IMAGE_INTAKE_LAST_N": IMAGE_INTAKE_LAST_N,
+            "IMAGE_INTAKE_CACHE": IMAGE_INTAKE_CACHE_SIZE,
+        },
+        "upstreams": {
+            k: {
+                "base": v["base"],
+                "paths": list(v["paths"]),
+                "key_prefix": v["key_prefix"],
+                "model_prefixes": list(v.get("model_prefixes", ())),
+                "session_header": v["session_header"],
+            } for k, v in UPSTREAMS.items()
+        },
+        "default_provider": DEFAULT_PROVIDER,
+        "store": {
+            "dir": str(IMAGE_DIR),
+            "public_host": IMAGE_PUBLIC_HOST,
+            "quota_bytes": IMAGE_DIR_MAX_BYTES,
+            "config_dir": str(ZEN_CONFIG_DIR),
+        },
+        "image": {
+            "intake": IMAGE_INTAKE,
+            "max_images": IMAGE_INTAKE_MAX_IMAGES,
+            "max_dim": IMAGE_INTAKE_MAX_DIM,
+            "max_bytes": IMAGE_INTAKE_MAX_BYTES,
+            "cache_size": IMAGE_INTAKE_CACHE_SIZE,
+        },
+        "warnings": warnings,
+    })
+
+
+@app.route("/debug/route", methods=["POST", "GET"])
+def debug_route():
+    if not _diag_owner_ok():
+        return _diag_404()
+    path, method, body_bytes, auth, hdrs = _preview_from_request()
+    return json_resp(preview_route(path, method, body_bytes, auth, hdrs))
+
 @app.route("/<path:path>", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
 def proxy_passthrough(path=""):
     t0 = time.time()
+    req_id = new_request_id()
+    incoming = flask_req.headers
     body = flask_req.get_data()
-    body, _n_images = maybe_transform_body(body, flask_req.path)
+    model, wants_stream, nmsgs, _parsed = body_facts(body)
+    keyfp = key_fingerprint(incoming.get("Authorization", ""))
+    entry = diag_entry(req_id, flask_req.method, flask_req.path, {
+        "model": model,
+        "stream": wants_stream,
+        "messages": nmsgs,
+        "key_fp": keyfp,
+        "request_bytes": len(body or b""),
+    })
 
-    # Forward mode (userscript "Route other APIs through my bridge"): the
-    # owner's key may ask us to relay this exact request to the API origin
-    # JanitorAI was originally configured with. Everything else, including
-    # non-owner keys, follows the normal route table.
-    fwd_header = (flask_req.headers.get("X-Zen-Forward-Origin") or "").strip()
+    # --- 1) Route FIRST. 2.10 moved the image intake below routing so an
+    # unroutable path or a refused forward request can never make the bridge
+    # perform outbound fetches on behalf of an unauthenticated caller.
+    fwd_header = (incoming.get("X-Zen-Forward-Origin") or "").strip()
     fwd_origin, fwd_reason = _validated_forward_origin()
     neutral = False
     if fwd_header and not fwd_origin:
-        log.warning("[forward] refused (%s) from %s", fwd_reason, _client_ip())
-        return json_resp({"error": {"message": "Forward refused: " + fwd_reason,
-                                    "type": "proxy_error"}}, 403)
+        log.warning("[forward] refused (%s) from %s req=%s", fwd_reason,
+                    _client_ip(), req_id)
+        return _diag_json({"error": {"message": "Forward refused: " + fwd_reason,
+                                     "type": "proxy_error"}}, 403, entry)
     if fwd_origin:
         provider_key = DEFAULT_PROVIDER
         cfg = UPSTREAMS[provider_key]
-        q = flask_req.query_string.decode("utf-8", "replace") if flask_req.query_string else ""
+        q = (flask_req.query_string.decode("utf-8", "replace")
+             if flask_req.query_string else "")
         url = fwd_origin + flask_req.path + (("?" + q) if q else "")
         suffix = flask_req.path
         neutral = True
-        log.info("[forward] %s %s -> %s", flask_req.method, flask_req.path, fwd_origin)
+        slot_label = "forward"
+        reason = "forward"
+        entry["forward_origin"] = fwd_origin
+        log.info("[forward] %s %s -> %s req=%s", flask_req.method,
+                 flask_req.path, fwd_origin, req_id)
     else:
-        provider_key, suffix = resolve_route(path, flask_req.headers.get("Authorization", ""),
-                                             body, flask_req.headers, flask_req.method)
+        provider_key, suffix, reason = resolve_route_ex(
+            path, incoming.get("Authorization", ""), body, incoming,
+            flask_req.method)
         if suffix is None:
-            log.info("404 %s %s", flask_req.method, flask_req.path)
-            return json_resp(
+            log.info("404 %s %s req=%s", flask_req.method, flask_req.path, req_id)
+            entry["slot"] = None
+            entry["route_reason"] = "no-route"
+            return _diag_json(
                 {"error": {"message": f"Not found: {flask_req.path}. Use /v1/... ",
-                           "type": "invalid_request_error"}}, 404)
-
+                           "type": "invalid_request_error"}}, 404, entry)
         cfg = UPSTREAMS[provider_key]
         url = cfg["base"] + suffix
+        slot_label = provider_key
+
+    # --- 2) Media intake, now that the destination is known.
+    body, n_images = maybe_transform_body(body, flask_req.path)
+    entry.update({
+        "slot": slot_label,
+        "route_reason": reason,
+        "upstream_url": url,
+        "upstream_suffix": suffix,
+        "intake_images": n_images,
+        "forward": bool(fwd_origin),
+    })
+
     params = flask_req.args
-    headers, session_id, session_source = build_upstream_headers(provider_key, neutral=neutral)
+    headers, session_id, session_source = build_upstream_headers(
+        provider_key, neutral=neutral)
 
     # Stream if client asked for it or expects SSE.
-    wants_stream = False
-    if body:
-        try:
-            parsed = json.loads(body)
-            if isinstance(parsed, dict) and parsed.get("stream") is True:
-                wants_stream = True
-        except (json.JSONDecodeError, UnicodeDecodeError):
-            pass
-    if "text/event-stream" in flask_req.headers.get("Accept", ""):
+    if "text/event-stream" in incoming.get("Accept", ""):
         wants_stream = True
+    entry["stream"] = wants_stream
 
-    log.info("%s %s -> %s [%s, session:%s... via %s] stream=%s %db",
-             flask_req.method, flask_req.path, url, provider_key,
-             session_id[:8], session_source, wants_stream, len(body or b""))
+    log.info("req=%s %s %s -> %s [%s, reason=%s, model=%s, keyfp=%s, "
+             "session:%s... via %s] stream=%s %db",
+             req_id, flask_req.method, flask_req.path, url, slot_label, reason,
+             model or "-", keyfp, session_id[:8], session_source,
+             wants_stream, len(body or b""))
 
     try:
         if wants_stream:
@@ -1469,80 +2029,163 @@ def proxy_passthrough(path=""):
                     err = up.json()
                     if "MissingSessionID" in json.dumps(err):
                         headers["x-opencode-session"] = DEFAULT_SESSION
-                        up = requests.request(flask_req.method, url, headers=headers,
-                                              data=body, params=params, stream=True,
+                        up = requests.request(flask_req.method, url,
+                                              headers=headers, data=body,
+                                              params=params, stream=True,
                                               timeout=(10, 300))
                 except ValueError:
                     pass
             if up.status_code < 400:
-                remember_auth_ip(bearer_token(flask_req.headers.get("Authorization", "")))
+                remember_auth_ip(bearer_token(incoming.get("Authorization", "")))
+                note_success(slot_label, keyfp, model)
 
-            def generate():
-                try:
-                    for chunk in up.iter_content(chunk_size=None):
-                        if chunk:
-                            yield chunk
-                except (ConnectionError, BrokenPipeError):
-                    pass
-
+            up_ct = up.headers.get("content-type", "text/event-stream")
             h = cors_headers()
             h.pop("Access-Control-Max-Age", None)
             for k, v in up.headers.items():
                 if k.lower() not in ("transfer-encoding", "content-encoding",
                                      "content-length", "connection"):
                     h[k] = v
-            log.info("<- %d %s (stream, %.1fs)", up.status_code, url,
-                     time.time() - t0)
-            return Response(generate(), status=up.status_code,
-                            content_type=up.headers.get("content-type",
-                                                        "text/event-stream"),
-                            headers=h)
-        else:
-            up = requests.request(flask_req.method, url, headers=headers,
-                                  data=body, params=params, timeout=(10, 120))
-            if not neutral and up.status_code == 400 and cfg["session_header"]:
-                try:
-                    if "MissingSessionID" in up.text:
-                        log.warning("Upstream still reports MissingSessionID, "
-                                    "retrying with default session")
-                        headers["x-opencode-session"] = DEFAULT_SESSION
-                        up = requests.request(flask_req.method, url, headers=headers,
-                                              data=body, params=params,
-                                              timeout=(10, 120))
-                except requests.RequestException:
-                    pass
-            if up.status_code < 400:
-                remember_auth_ip(bearer_token(flask_req.headers.get("Authorization", "")))
+            h.update(_zen_headers(req_id, slot_label, reason, keyfp,
+                                  up.status_code))
+            h["Content-Type"] = up_ct
 
-            h = cors_headers()
-            ct = up.headers.get("content-type", "")
-            h["Content-Type"] = ct if ct else "application/json"
-            if "text/html" in ct:
-                out = json.dumps({"error": {
-                    "message": f"Upstream returned HTML (status {up.status_code}) — "
-                               f"invalid API path: {suffix}",
-                    "type": "invalid_request_error",
-                    "code": up.status_code}}).encode()
-                h["Content-Type"] = "application/json"
-            else:
-                out = up.content
-            log.info("<- %d %s (%db, %.1fs)", up.status_code, url,
-                     len(out), time.time() - t0)
-            return Response(out, status=up.status_code, headers=h)
+            def generate():
+                captured = bytearray()
+                try:
+                    for chunk in up.iter_content(chunk_size=None):
+                        if chunk:
+                            if len(captured) < 4096:
+                                captured.extend(chunk[:4096 - len(captured)])
+                            yield chunk
+                except (ConnectionError, BrokenPipeError):
+                    pass
+                finally:
+                    status = up.status_code
+                    entry["duration_ms"] = int((time.time() - t0) * 1000)
+                    entry["upstream_status"] = status
+                    entry["upstream_content_type"] = up_ct
+                    if status >= 400:
+                        entry["upstream_body"] = redact_text(bytes(captured))
+                        entry["hints"] = error_hints(
+                            slot_label, reason, model, keyfp, status, suffix)
+                        log.warning("req=%s <- %d %s (stream, %.1fs) hints=%s",
+                                    req_id, status, url, time.time() - t0,
+                                    "; ".join(entry["hints"]) or "-")
+                        _maybe_record_last_401(entry)
+                    diag_record(entry)
+
+            log.info("<- req=%s %d %s (stream, %.1fs)", req_id, up.status_code,
+                     url, time.time() - t0)
+            return Response(generate(), status=up.status_code,
+                            content_type=up_ct, headers=h)
+
+        up = requests.request(flask_req.method, url, headers=headers,
+                              data=body, params=params, timeout=(10, 120))
+        if not neutral and up.status_code == 400 and cfg["session_header"]:
+            try:
+                if "MissingSessionID" in up.text:
+                    log.warning("req=%s upstream still reports MissingSessionID, "
+                                "retrying with default session", req_id)
+                    headers["x-opencode-session"] = DEFAULT_SESSION
+                    up = requests.request(flask_req.method, url,
+                                          headers=headers, data=body,
+                                          params=params, timeout=(10, 120))
+            except requests.RequestException:
+                pass
+        if up.status_code < 400:
+            remember_auth_ip(bearer_token(incoming.get("Authorization", "")))
+            note_success(slot_label, keyfp, model)
+
+        h = cors_headers()
+        h.pop("Access-Control-Max-Age", None)
+        ct = up.headers.get("content-type", "")
+        out = up.content
+        entry.update({
+            "duration_ms": int((time.time() - t0) * 1000),
+            "upstream_status": up.status_code,
+            "upstream_content_type": ct,
+            "upstream_headers": {
+                k: v for k, v in up.headers.items()
+                if k.lower() in ("content-type", "www-authenticate",
+                                 "retry-after", "x-request-id", "cf-ray",
+                                 "x-opencode-endpoint-id")
+            },
+        })
+        if up.status_code >= 400:
+            entry["hints"] = error_hints(slot_label, reason, model, keyfp,
+                                         up.status_code, suffix)
+            entry["upstream_body"] = redact_text(out)
+            # 2.10: surface the routing context in the message JanitorAI
+            # displays, so a wrong-slot 401 explains itself in the chat.
+            if ERROR_ENRICH:
+                if "application/json" in ct.lower() or out.lstrip()[:1] == b"{":
+                    try:
+                        parsed_err = json.loads(out)
+                        parsed_err = enrich_error_object(
+                            parsed_err, slot_label, reason, model, keyfp,
+                            up.status_code, req_id, url, suffix)
+                        out = json.dumps(parsed_err).encode()
+                        ct = "application/json"
+                    except (json.JSONDecodeError, UnicodeDecodeError):
+                        pass
+                elif "text/html" in ct.lower():
+                    # Old behaviour relabelled this "invalid API path"; keep the
+                    # useful hint but say what actually happened.
+                    out = json.dumps({"error": {
+                        "message": (
+                            "Upstream returned an HTML page (status %d) for the "
+                            "%s slot — usually a WAF/portal page or a wrong API "
+                            "path. req %s. [zen: routed to %s because %s]"
+                            % (up.status_code, slot_label, req_id,
+                               slot_label, reason)),
+                        "type": "proxy_error",
+                        "code": up.status_code}}).encode()
+                    ct = "application/json"
+        if ct:
+            h["Content-Type"] = ct
+        h.update(_zen_headers(req_id, slot_label, reason, keyfp,
+                              up.status_code))
+        if up.status_code >= 400:
+            log.warning("req=%s <- %d %s (%db, %.1fs) hints=%s", req_id,
+                        up.status_code, url, len(out), time.time() - t0,
+                        "; ".join(entry["hints"]) or "-")
+            _maybe_record_last_401(entry)
+        else:
+            log.info("<- req=%s %d %s (%db, %.1fs)", req_id, up.status_code,
+                     url, len(out), time.time() - t0)
+        diag_record(entry)
+        return Response(out, status=up.status_code, headers=h)
 
     except requests.exceptions.ConnectionError as e:
-        log.error("Upstream connection failed: %s", e)
-        return json_resp({"error": {"message": f"Connection to upstream failed: {e}",
-                                    "type": "proxy_error"}}, 502)
+        log.error("req=%s upstream connection failed: %s", req_id, e)
+        entry.update({"duration_ms": int((time.time() - t0) * 1000),
+                      "upstream_status": -1,
+                      "hints": ["connection to upstream failed; check network/"
+                                "tunnel/provider host"],
+                      "upstream_body": redact_text(str(e), 512)})
+        diag_record(entry)
+        return _diag_json({"error": {
+            "message": f"Connection to upstream failed: {e} [{req_id}]",
+            "type": "proxy_error"}}, 502, entry)
     except requests.exceptions.Timeout:
-        log.error("Upstream timeout: %s", url)
-        return json_resp({"error": {"message": "Upstream request timed out",
-                                    "type": "proxy_error"}}, 504)
+        log.error("req=%s upstream timeout: %s", req_id, url)
+        entry.update({"duration_ms": int((time.time() - t0) * 1000),
+                      "upstream_status": -2,
+                      "hints": ["upstream timed out; large image payloads or a "
+                                "slow provider can cause this"]})
+        diag_record(entry)
+        return _diag_json({"error": {"message": "Upstream request timed out "
+                                               f"[{req_id}]",
+                                     "type": "proxy_error"}}, 504, entry)
     except requests.exceptions.RequestException as e:
-        log.error("Upstream error: %s", e)
-        return json_resp({"error": {"message": str(e),
-                                    "type": "proxy_error"}}, 502)
-
+        log.error("req=%s upstream error: %s", req_id, e)
+        entry.update({"duration_ms": int((time.time() - t0) * 1000),
+                      "upstream_status": -3,
+                      "upstream_body": redact_text(str(e), 512)})
+        diag_record(entry)
+        return _diag_json({"error": {"message": f"{e} [{req_id}]",
+                                     "type": "proxy_error"}}, 502, entry)
 
 if __name__ == "__main__":
     print(f"JanitorAI CORS bridge v{VERSION} + image intake on http://0.0.0.0:{PORT}", flush=True)

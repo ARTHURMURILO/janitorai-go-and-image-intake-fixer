@@ -1,0 +1,83 @@
+{
+  "frontend_base": "https://janitorai.com",
+  "internal_api_bases": {
+    "/hampter": "main JanitorAI API (profile, chats, characters, personas, settings)",
+    "/api-settings": "proxy/API configuration endpoints (under /hampter)",
+    "/notifs": "notifications API + WebSocket hub (wss://janitorai.com/notifs/ws/hub?client-session=...)",
+    "/closet": "feature flags / SDK config (e.g. /closet/api/features/sdk-...)",
+    "/dustpan": "telemetry (/dustpan/v1/track)",
+    "generateAlpha": "generation stream service used by JLLM/Janitor models (separate base, SSE; custom proxies bypass it)"
+  },
+  "known_endpoints": [
+    {
+      "method": "GET",
+      "path": "/hampter/api-settings",
+      "notes": "read API settings"
+    },
+    {
+      "method": "PATCH",
+      "path": "/hampter/api-settings",
+      "notes": "update API settings"
+    },
+    {
+      "method": "POST",
+      "path": "/hampter/api-settings/proxy-configs",
+      "notes": "create proxy config {name, apiUrl, apiKey, model, reasoning?, jailbreakPrompt?}"
+    },
+    {
+      "method": "PATCH",
+      "path": "/hampter/api-settings/proxy-configs/{id}",
+      "notes": "update proxy config"
+    },
+    {
+      "method": "DELETE",
+      "path": "/hampter/api-settings/proxy-configs/{id}",
+      "notes": "delete proxy config"
+    },
+    {
+      "method": "POST",
+      "path": "/hampter/api-settings/prompts/import",
+      "notes": "import prompt"
+    },
+    {
+      "method": "GET",
+      "path": "/hampter/my_chats",
+      "notes": "chat list"
+    },
+    {
+      "method": "GET",
+      "path": "/hampter/chats/{id}",
+      "notes": "chat detail/messages (shape not captured)"
+    },
+    {
+      "method": "GET",
+      "path": "/hampter/notifs/api/notifications/count/{userId}"
+    },
+    {
+      "method": "GET",
+      "path": "/hampter/profiles/mine"
+    },
+    {
+      "method": "GET",
+      "path": "/hampter/personas"
+    }
+  ],
+  "auth": {
+    "observed": "Supabase session cookies `sb-<project>-auth-token.0/.1` (chunked), cf_clearance/__cf_bm; frontend also keeps a Supabase anon key in the bundle (public by design)",
+    "storage": "session appears to be cookie-hosted by @supabase/ssr; do not copy or log token values"
+  },
+  "proxy_config_shape_hint": {
+    "fields_seen_in_editor": [
+      "name",
+      "apiUrl",
+      "apiKey",
+      "model",
+      "reasoning (thinking levels/effort/protocol)",
+      "jailbreakPrompt/custom prompt",
+      "id"
+    ],
+    "behavior": "JanitorAI POSTs OpenAI-style chat completions to the configured apiUrl (or apiUrl + /chat/completions) with its own Authorization; use /chat/completions appended by the UI helper when missing"
+  },
+  "tos_caution": "Internal API use for personal tooling only; JanitorAI ToS forbids unofficial clients and automated account access, while configuring an API proxy is explicitly allowed. Do not build account automation that posts unattended.",
+  "status": "initial map derived from public frontend bundle v10.0.0.228 and network observations; endpoint payload shapes need capture while logged in to be authoritative"
+}

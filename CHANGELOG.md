@@ -1,5 +1,50 @@
 # Changelog
 
+## Bridge 2.10 + JanitorKit 2.0.0 — 2026-12-02
+
+### Bridge 2.10 — the wrong-slot 401 is fixed
+- **Model-name self-routing is OFF by default** (`ZEN_MODEL_ROUTING=1` opts back in). OpenCode Go
+  serves `MiMo-V2.6-*` and DeepSeek models, so 2.9's convenience forwarded those requests — and the
+  configured key — to Xiaomi/DeepSeek's API. That was the "401 Invalid API Key with a valid key"
+  incident; the bridge now keeps `/v1` on OpenCode unless you ask otherwise.
+- **Every proxied response says what happened:** `X-Zen-Request-Id`, `X-Zen-Slot`,
+  `X-Zen-Route-Reason`, `X-Zen-Key-Fp`, `X-Zen-Upstream-Status`; log lines include
+  `req/slot/reason/model/key fingerprint`.
+- **Upstream errors explain themselves in chat:** JSON error messages get a `[zen: routed to …
+  because …]` suffix (disable with `ZEN_ERROR_ENRICH=0`), so a wrong-provider 401 tells you why.
+- **Owner-only diagnostics:** `GET /debug/last`, `/debug/requests/<id>`, `/debug/last401`,
+  `/debug/config` (ring buffer with redacted upstream error bodies, route reasons, hints).
+  `GET /capabilities` and public `POST /route/preview` feed the browser layer's route harness.
+- **Intake runs after routing**, so unroutable paths and refused forwards can no longer make the
+  bridge fetch images on an unauthenticated caller's behalf.
+- New `test_routing.py`: the MiMo-on-`/v1` regression, previews, headers, enrichment, ring buffer,
+  owner gate, streaming passthrough and forward-refusal checks.
+
+### JanitorKit 2.0.0 — browser layer rewrite
+- **Composer-first UI:** attach + Zen buttons live inside the JanitorAI composer; the floating
+  cluster is gone (kept only as a fallback when the composer cannot be found).
+- **Attachment chips** derived from the composer markdown: per-file uploading/ready/failed state,
+  remove, retry.
+- **Inline attachment tray** in messages: rendered images with lightbox, playable audio cards, file
+  cards, and dead links restored as normal links.
+- **Model-editor route harness:** inside the proxy configuration editor, shows which bridge slot a
+  URL + model routes to and why (`/route/preview`), plus an explicit tiny test chat through the
+  bridge using the key in the form (never stored or logged).
+- **Zen quick sheet:** connection/version/store status, attachment kinds, re-learn, capability
+  refresh, redacted diagnostics copy.
+- Capability-driven kinds (images now; audio/files unlock when the bridge advertises them), site
+  CSS-variable theming (light+dark), accessible modal (focus trap/Escape), 44px targets.
+- TypeScript+esbuild bundle, jsdom tests and a mock JanitorAI page for visual/regression work.
+
+### Docs & tooling
+- `docs/PLAN.md` — consolidated exploration + roadmap.
+- `docs/jai/DOM.md`, `docs/jai/API.md`, `docs/jai/CAPTURE.md` + `docs/jai/generated/*` — DOM/API maps
+  derived from the real production frontend bundle (public assets; no login).
+- `tools/probe/extract_bundle.py` (safe public-bundle extractor) and `tools/probe/floorp_bidi.py`
+  (authorized logged-in mapping; Cloudflare caveat documented).
+- Rust `zen` companion work in `crates/` is in progress (see the plan).
+
+
 ## Bridge 2.9
 - **Route slots: one tunnel, every API** (the CSP-proof multi API design).
   JanitorAI allows one proxy origin per config, so the bridge answers with

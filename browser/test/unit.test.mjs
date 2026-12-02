@@ -1,0 +1,204 @@
+// JanitorKit integration tests: run the built userscript against the mock JanitorAI DOM in jsdom.
+import test, { after } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { JSDOM } from 'jsdom';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const BUNDLE = fs.readFileSync(path.join(__dirname, '..', 'dist', 'janitorai-zen.user.js'), 'utf8');
+const FIXTURE = fs.readFileSync(path.join(__dirname, 'fixtures', 'janitorai-mock.html'), 'utf8')
+  .replace('<!--ZEN_SCRIPT--><script src="../dist/janitorai-zen.user.js"></script>', '');
+
+const ALL_DOMS = [];
+after(() => { for (const d of ALL_DOMS) { try { d.window.close(); } catch { /* ignore */ } } });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const waitFor = async (fn, timeout = 3000, label = 'condition') => {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeout) {
+    const v = fn();
+    if (v) return v;
+    await sleep(30);
+  }
+  throw new Error('timeout waiting for ' + label);
+};
+
+function makeDom(opts = {}) {
+  const store = { ...(opts.store || {}) };
+  const calls = [];
+  const dom = new JSDOM(FIXTURE, {
+    url: opts.url || 'https://janitorai.com/chats/12345',
+    runScripts: 'dangerously',
+    pretendToBeVisual: true,
+    beforeParse(w) {
+      w.GM_getValue = (k, d) => (k in store ? store[k] : d);
+      w.GM_setValue = (k, v) => { store[k] = v; };
+      w.GM_info = { script: { version: '2.0.0-test' } };
+      w.GM_xmlhttpRequest = (req) => {
+        calls.push({ method: req.method, url: req.url, data: req.data });
+        setTimeout(() => {
+          const u = String(req.url);
+          const respond = (status, obj, headers = {}) => req.onload({
+            status, responseText: typeof obj === 'string' ? obj : JSON.stringify(obj),
+            responseHeaders: Object.entries({ 'content-type': 'application/json', ...headers }).map(([k, v]) => k + ': ' + v).join('\r\n'),
+          });
+          if (u.includes('/healthz')) return respond(200, { ok: true, v: '2.10' });
+          if (u.includes('/capabilities')) return respond(200, {
+            ok: true, v: '2.10',
+            features: { images: true, audio: opts.audio !== false, files: opts.files !== false, model_routing: false },
+            limits: { max_images: 4 },
+            store: { open: true },
+          });
+          if (u.includes('/img/token')) return respond(200, { ok: true, token: '', auth: 'disabled' });
+          if (u.includes('/img/upload')) return respond(200, { ok: true, url: 'https://bridge.example/img/mock-cat.png', id: 'mock-cat.png', size: 3 });
+          if (u.includes('/route/preview')) return respond(200, {
+            ok: true, slot: 'opencode', reason: 'default', upstream_suffix: '/chat/completions',
+            model: 'mimo-v2.6-flash', model_routing: false,
+            model_prefix_match: { slot: 'xiaomi', prefix: 'mimo' },
+            warnings: ["model 'mimo-v2.6-flash' matches the 'xiaomi' slot's model prefix 'mimo', but model-name routing is disabled; this request goes to 'opencode'."],
+          });
+          if (u.includes('/chat/completions')) return respond(401,
+            { error: { message: 'Invalid credential  [zen: routed to opencode because default | req mock]', type: 'authentication_error' } },
+            { 'x-zen-slot': 'opencode', 'x-zen-route-reason': 'default', 'x-zen-request-id': 'mockreq' });
+          return respond(404, { error: 'not found' });
+        }, 5);
+      };
+      const origRandomUUID = () => 'id-' + Math.random().toString(36).slice(2);
+      if (w.crypto) { try { w.crypto.randomUUID = origRandomUUID; } catch { /* read only */ } }
+    },
+  });
+  const w = dom.window;
+  ALL_DOMS.push(dom);
+  if (opts.legacy) store['settings'] = opts.legacy;
+  if (opts.settings) store['zen.settings.v2'] = JSON.stringify(opts.settings);
+  else if (!opts.legacy) {
+    store['zen.settings.v2'] = JSON.stringify({
+      schema: 2, debug: false,
+      bridge: { base: 'https://bridge.example', manual: false, pinned: true },
+      auth: { token: '', storeOpen: true },
+      ui: { placement: 'auto', previews: true },
+      kinds: { image: true, audio: true, file: true },
+      caps: null, diag: [],
+    });
+  }
+  return { dom, w, store, calls };
+}
+
+async function boot(opts) {
+  const ctx = makeDom(opts);
+  const { w } = ctx;
+  await sleep(30);
+  w.eval(BUNDLE);
+  await sleep(250);
+  return ctx;
+}
+
+test('1) composer-first mount: attach + Zen buttons live inside the composer, no floating cluster', async () => {
+  const { w, dom } = await boot();
+  const actions = await waitFor(() => w.document.querySelector('[data-chat-composer] [data-zen="composer-actions"]'), 3000, 'composer actions');
+  assert.ok(actions, 'composer actions mounted');
+  const buttons = actions.querySelectorAll('button');
+  assert.equal(buttons.length, 2, 'attach + zen buttons');
+  assert.match(buttons[0].getAttribute('aria-label'), /attach/i);
+  assert.match(buttons[1].getAttribute('aria-label'), /zen/i);
+  assert.equal(w.document.querySelector('.zk-fallback'), null, 'no floating fallback');
+  assert.equal(w.document.querySelector('.ji-cluster'), null, 'legacy cluster never created');
+  dom.window.close();
+});
+
+test('2) settings migration v1 -> v2 keeps bridge/token/store state', async () => {
+  const legacy = JSON.stringify({ bridgeBase: 'https://legacy-bridge.example', bridgeManual: true, bridgePinned: true, uploadToken: 'tok-123', storeOpen: true, debugLog: false });
+  const { w, dom } = await boot({ legacy });
+  const st = w.JanitorZen.state();
+  assert.equal(st.bridge, 'https://legacy-bridge.example', 'bridge migrated');
+  assert.equal(st.bridgePinned, true, 'pin migrated');
+  assert.equal(st.storeOpen, true, 'store mode migrated');
+  dom.window.close();
+});
+
+test('3) image attach: upload -> markdown inserted at caret -> chip rendered -> remove cleans both', async () => {
+  const { w, dom } = await boot();
+  await waitFor(() => w.JanitorZen, 3000, 'api');
+  const file = new w.File([new Uint8Array([1, 2, 3])], 'cat.png', { type: 'image/png' });
+  w.JanitorZen.attachFiles([file]);
+  const ta = w.document.querySelector('textarea._chatTextarea_1e2lg_1');
+  await waitFor(() => ta.value.includes('![cat.png](https://bridge.example/img/mock-cat.png)'), 4000, 'markdown inserted');
+  const chip = await waitFor(() => w.document.querySelector('.zk-chip'), 2000, 'chip');
+  assert.match(chip.textContent, /cat\.png/);
+  assert.match(chip.textContent, /Ready/);
+  assert.equal(w.document.querySelectorAll('.zk-chip').length, 1);
+  chip.querySelector('.zk-chip-x').click();
+  await waitFor(() => ta.value.trim() === '', 2000, 'markdown removed');
+  assert.equal(w.document.querySelectorAll('.zk-chip').length, 0, 'chip removed');
+  dom.window.close();
+});
+
+test('4) inline rendering: images become figures, audio and files become cards, dead links stay links', async () => {
+  const { w, dom } = await boot();
+  await waitFor(() => w.document.querySelector('.zk-fig img'), 4000, 'image figure');
+  const srcs = [...w.document.querySelectorAll('.zk-fig img')].map((i) => i.getAttribute('src'));
+  assert.ok(srcs.some((x) => /mock-bridge\/img\/mock-1\.png/.test(x)), 'harbor image rendered');
+  const cards = [...w.document.querySelectorAll('.zk-media')].map((c) => c.textContent || '');
+  assert.ok(cards.some((t) => /rain\.mp3/.test(t)), 'audio card rendered');
+  assert.ok(cards.some((t) => /notes\.pdf/.test(t)), 'file card rendered');
+  const anchorEl = [...w.document.querySelectorAll('a[href*="mock-1.png"]')][0];
+  assert.ok(anchorEl.classList.contains('zk-inline-ref'), 'original link turned into an inline reference icon');
+  dom.window.close();
+});
+
+test('5) route harness: mounts under #proxy-url and previews the bridge routing decision', async () => {
+  const { w, dom } = await boot();
+  const harness = await waitFor(() => w.document.querySelector('[data-zen="route-harness"]'), 3000, 'harness');
+  assert.ok(harness, 'harness mounted');
+  await waitFor(() => /opencode/.test(harness.querySelector('.zk-harness-slot')?.textContent || ''), 4000, 'preview slot');
+  assert.match(harness.querySelector('.zk-harness-slot').textContent, /opencode/);
+  assert.match(harness.querySelector('.zk-harness-why').textContent, /default/);
+  assert.match(harness.querySelector('.zk-harness-warn').textContent, /model-name routing is disabled/i);
+  // test-through-bridge button
+  const testBtn = [...harness.querySelectorAll('button')].find((b) => /Test through bridge/.test(b.textContent || ''));
+  assert.ok(testBtn, 'test button present');
+  testBtn.click();
+  await waitFor(() => /HTTP 401/.test(harness.querySelector('.zk-harness-out')?.textContent || ''), 4000, 'test output');
+  assert.match(harness.querySelector('.zk-harness-out').textContent, /slot opencode/);
+  dom.window.close();
+});
+
+test('6) quick sheet opens with status and actions', async () => {
+  const { w, dom } = await boot();
+  await waitFor(() => w.JanitorZen, 3000, 'api');
+  w.JanitorZen.openSettings();
+  const panel = await waitFor(() => w.document.querySelector('.zk-panel'), 2000, 'panel');
+  assert.match(panel.querySelector('.zk-panel-title').textContent, /Zen/);
+  assert.match(panel.textContent, /Bridge connection/);
+  assert.ok([...panel.querySelectorAll('button')].some((b) => /Copy diagnostics/.test(b.textContent || '')));
+  dom.window.close();
+});
+
+test('7) unsupported kind is refused with a clear message (capability driven)', async () => {
+  const { w, dom, store } = await boot({ audio: false });
+  await waitFor(() => w.JanitorZen, 3000, 'api');
+  // capability refresh sets kinds.audio=false after boot; give it a beat
+  await sleep(300);
+  const file = new w.File([new Uint8Array([1])], 'voice.mp3', { type: 'audio/mpeg' });
+  w.JanitorZen.attachFiles([file]);
+  await sleep(300);
+  const ta = w.document.querySelector('textarea._chatTextarea_1e2lg_1');
+  assert.equal(ta.value.includes('audio'), false, 'nothing inserted for unsupported kind');
+  assert.equal(w.JanitorZen.state().attachments.length, 0, 'no attachment recorded');
+  dom.window.close();
+});
+
+test('8) message textarea caret insertion keeps surrounding text', async () => {
+  const { w, dom } = await boot();
+  const ta = w.document.querySelector('textarea._chatTextarea_1e2lg_1');
+  ta.value = 'hello world';
+  ta.dispatchEvent(new w.Event('input', { bubbles: true }));
+  ta.focus();
+  ta.setSelectionRange(5, 5);
+  const file = new w.File([new Uint8Array([1])], 'x.png', { type: 'image/png' });
+  w.JanitorZen.attachFiles([file]);
+  await sleep(1500);
+  assert.match(ta.value, /hello!\[x\.png\]\(https:\/\/bridge\.example\/img\/mock-cat\.png\)\n world/, 'actual: ' + JSON.stringify(ta.value));
+  dom.window.close();
+});

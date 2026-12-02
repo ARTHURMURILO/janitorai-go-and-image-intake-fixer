@@ -1,0 +1,13 @@
+{
+  "app": "JanitorAI web frontend",
+  "bundle_version": "10.0.0.228",
+  "asset_base": "https://frontend-production-assets.b-cdn.net",
+  "main_entry": "index-kY4Zl20f.js",
+  "captured_on": "2026-12-02",
+  "method": "public CDN chunk graph downloaded without authentication; class names/locale strings extracted; no chat content or credentials copied",
+  "notes": [
+    "Vite/Rolldown build; CSS-module classes are hashed per chunk and change between deploys",
+    "use [class*=\"_name_\"] prefix matching, never the full hash",
+    "data attributes are the most stable hooks: [data-chat-composer], [data-chat-header]"
+  ]
+}

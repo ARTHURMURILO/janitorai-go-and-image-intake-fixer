@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rishan/Katrician — JanitorAI (mock)</title>
+<style>
+:root{
+  --bg-primary:#1b1b1f; --bg-secondary:#212127; --colour-text:#ececec; --colour-grey-550:#3a3a42;
+  --colour-purple-500:#8b5cf6; --colour-purple-600:#7c3aed; --colour-thinking-purple:#ad7bf9;
+  --colour-thinking-surface:#1d1d22; --colour-surface-elevated-secondary:#212121;
+  --colour-composer-menu-hover:#3d3d3d; --colour-stop-text:#ff7878; --colour-stop-bg:#ff64641a;
+  --colour-send-disabled-bg:#6464641a; --composer-button-size:2.25rem; --editor-control-size:36px;
+  --spacing:4px; --text-base:14px; --colour-black-a15:rgba(0,0,0,.15); --colour-purple-600-10:#7c3aed1a;
+  --font-sans:"Inter","Segoe UI",system-ui,sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg-primary);color:var(--colour-text);font-family:var(--font-sans);font-size:var(--text-base)}
+button{font:inherit;color:inherit}
+._chatLayoutWrapper_aei6y_1{display:flex;justify-content:center;height:100dvh;overflow:hidden;position:relative}
+._chatLayoutContainer_aei6y_11{display:flex;flex-direction:column;width:100%;height:100%;max-width:100%;position:relative}
+div[data-chat-header]{height:56px;flex:0 0 56px;display:flex;align-items:center;gap:12px;padding:0 14px;border-bottom:1px solid #ffffff12;background:linear-gradient(#1b1b1f,#18181c)}
+._headerContainer_1bx5t_1{display:flex;align-items:center;gap:12px;width:100%}
+._headerLeft_1bx5t_163{display:flex;align-items:center;gap:10px;min-width:0}
+._headerCenter_1bx5t_1877{display:flex;align-items:center;gap:8px;margin-left:auto;margin-right:auto;font-weight:600;font-size:14px}
+.chat-back{background:none;border:0;cursor:pointer;opacity:.7;font-size:18px;padding:6px 8px;border-radius:8px}
+.chat-back:hover{background:#ffffff10;opacity:1}
+.avatar58{width:30px;height:30px;border-radius:50%;background:linear-gradient(135deg,#5b21b6,#db2777);flex:0 0 30px}
+.proxy-badge{font-size:11px;padding:4px 8px;border-radius:999px;border:1px solid #ffffff22;background:#ffffff08;opacity:.85}
+._messagesWrapper_1reev_1{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;width:100%;align-items:center;overflow:hidden;position:relative;padding-left:.5rem}
+._messagesMain_1reev_15{flex:1 1 auto;width:100%;max-width:42rem;min-height:0;height:100%;overflow:hidden}
+._scroller_1reev_25{height:100%;overflow-y:auto;width:100%;padding-bottom:170px}
+._messageDisplayWrapper_1iman_2{width:100%;list-style:none;padding:14px 12px 30px;position:relative}
+._messageContent_1iman_72{display:flex;gap:12px;width:100%;position:relative}
+._messageAvatarContainer_1gbf7_271{width:36px;height:36px;flex:0 0 36px;border-radius:50%;background:linear-gradient(135deg,#0ea5e9,#8b5cf6);margin-top:2px}
+._messageBody_1iman_116{flex:1;min-width:0;position:relative}
+._nameContainer_1gbf7_243{display:flex;align-items:center;gap:6px;margin-bottom:4px}
+._nameText_1gbf7_250{font-weight:600;font-size:13px}
+._nameIcon_1gbf7_258{width:14px;height:14px}
+.msg-text{line-height:1.55;font-size:14px;white-space:pre-wrap;word-break:break-word}
+.msg-text a{color:#a78bfa;text-decoration:underline;text-underline-offset:2px}
+._messageControls_1iman_64{position:absolute;top:4px;right:4px;display:flex;gap:2px;opacity:0;transition:opacity .12s}
+._messageDisplayWrapper_1iman_2:hover ._messageControls_1iman_64{opacity:1}
+._controlPanel_1gbf7_2{display:flex;align-items:center;gap:2px;background:#212127;border:1px solid #ffffff14;border-radius:8px;padding:2px}
+._controlPanelButton_1gbf7_13{background:none;border:0;padding:5px;border-radius:6px;cursor:pointer;opacity:.7;font-size:12px;min-width:26px}
+._controlPanelButton_1gbf7_13:hover{background:#ffffff10;opacity:1}
+._chatInputContainer_1ffjz_1{position:fixed;left:0;right:0;bottom:0;z-index:10;padding:0 1rem;pointer-events:none}
+._chatInputWrapper_1ffjz_17{display:flex;justify-content:center;padding-bottom:1.5rem;pointer-events:auto}
+._chatInputInner_1ffjz_30{display:flex;flex-direction:column;width:100%;max-width:42rem;background:#31333888;border:1px solid var(--colour-purple-600);border-radius:.6rem;backdrop-filter:blur(6px);box-shadow:0 10px 20px var(--colour-black-a15);margin:0 .5rem}
+._chatTextarea_1e2lg_1{resize:none;width:100%;font:inherit;font-size:14px;line-height:1.5;color:inherit;background:transparent;border:0;outline:none;padding:1rem;max-height:180px}
+._chatTextarea_1e2lg_1::placeholder{color:#9a9aa5}
+._controlsRow_1ffjz_45{display:flex;justify-content:space-between;align-items:center;gap:.5rem;padding:0 .5rem .5rem}
+._controlsLeft_1ffjz_53{display:flex;align-items:center;gap:.375rem;min-width:0;flex-shrink:1}
+._controlsRight_1ffjz_61{display:flex;align-items:center;gap:.25rem;flex-shrink:0}
+.control-btn{display:flex;align-items:center;gap:6px;height:var(--composer-button-size);padding:0 .55rem;border-radius:.55rem;border:1px solid #ffffff14;background:#ffffff06;cursor:pointer;font-size:12px;opacity:.85}
+.control-btn:hover{background:#ffffff10;opacity:1}
+.persona-dot{width:16px;height:16px;border-radius:4px;background:linear-gradient(135deg,#f59e0b,#ef4444)}
+._thinkingTrigger_cmayf_2{display:flex;align-items:center;gap:4px;height:var(--composer-button-size);padding:0 .55rem;border-radius:.55rem;border:1px solid transparent;background:transparent;cursor:pointer;font-size:12px;opacity:.8}
+._thinkingTrigger_cmayf_2:hover{background:var(--colour-composer-menu-hover);opacity:1}
+._sendButton_5a2bc_26{width:36px;height:36px;border-radius:50%;border:0;background:var(--colour-purple-600);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer}
+._sendButton_5a2bc_26:disabled{background:var(--colour-send-disabled-bg);color:#999;cursor:default}
+._stopButton_5a2bc_1{display:none}
+.drop-hint{position:fixed;left:50%;top:14px;transform:translateX(-50%);display:none}
+.thinking-popover{display:none;position:absolute;bottom:64px;right:2rem;background:#1d1d22;border:1px solid #ffffff1a;border-radius:12px;padding:10px;z-index:30;min-width:210px;box-shadow:0 12px 36px #0008}
+.thinking-popover.open{display:block}
+.thinking-popover h4{margin:2px 0 8px;font-size:12px;opacity:.7;font-weight:600}
+.thinking-row{display:flex;gap:6px;flex-wrap:wrap}
+.thinking-pill{padding:5px 9px;border-radius:8px;border:1px solid #ffffff20;background:transparent;font-size:11px;cursor:pointer}
+.thinking-pill.active{border-color:var(--colour-purple-500);background:#8b5cf626}
+/* proxy settings modal (real JanitorAI ids/classes) */
+.modal-backdrop{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:#0009;backdrop-filter:blur(3px);z-index:60;padding:20px}
+.modal-backdrop.open{display:flex}
+._panel_rum1c_2{width:min(520px,100%);max-height:90vh;overflow:auto;background:#1d1d22;border:1px solid #ffffff1a;border-radius:14px;box-shadow:0 30px 80px #000a}
+._header_rum1c_40{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid #ffffff12;font-weight:600;font-size:13px}
+._editForm_rum1c_486{display:flex;flex-direction:column;gap:12px;padding:14px}
+._editFormHeader_rum1c_493{display:flex;align-items:center;justify-content:space-between}
+._editFormTitle_rum1c_501{font-size:14px;font-weight:600}
+._formGroup_rum1c_520{display:flex;flex-direction:column;gap:6px}
+._formFieldLabelRow_rum1c_533{display:flex;align-items:center;justify-content:space-between;gap:8px}
+._formFieldLabel_rum1c_526{font-size:12px;opacity:.8}
+._formInput_rum1c_329{width:100%;background:#151519;border:1px solid #ffffff20;border-radius:8px;color:inherit;font:inherit;font-size:13px;padding:9px 10px}
+._formInput_rum1c_329:focus{outline:2px solid #7c3aed66;border-color:#7c3aed}
+._formTextarea_rum1c_354{width:100%;min-height:64px;background:#151519;border:1px solid #ffffff20;border-radius:8px;color:inherit;font:inherit;font-size:13px;padding:9px 10px;resize:vertical}
+._fieldInlineGroup_rum1c_546{display:flex;gap:6px;align-items:center}
+._fieldActionBtn_rum1c_558{background:none;border:1px solid #ffffff1c;border-radius:7px;font-size:11px;padding:4px 8px;cursor:pointer;opacity:.8}
+._fieldActionBtn_rum1c_558:hover{opacity:1;background:#ffffff08}
+._editFormFooter_rum1c_511{display:flex;align-items:center;justify-content:space-between;gap:10px;border-top:1px solid #ffffff12;padding-top:12px}
+._docsEditVerbs_rum1c_3137{display:flex;gap:6px}
+._docsEditCommit_rum1c_3149{display:flex;gap:8px}
+._inlineButton_rum1c_406{padding:8px 14px;border-radius:8px;border:1px solid #ffffff20;background:transparent;cursor:pointer;font-size:12px}
+._inlineButtonPrimary_rum1c_434{background:var(--colour-purple-600);border-color:var(--colour-purple-600);color:#fff}
+.form-hint{font-size:11px;opacity:.6}
+.tabs{display:flex;gap:2px;padding:8px 14px 0;border-bottom:1px solid #ffffff10}
+.tab{padding:8px 12px;font-size:12px;opacity:.6;cursor:pointer;border:0;background:none;border-bottom:2px solid transparent}
+.tab.active{opacity:1;border-color:var(--colour-purple-500)}
+</style>
+</head>
+<body>
+<div class="_chatLayoutWrapper_aei6y_1">
+  <div class="_chatLayoutContainer_aei6y_11">
+    <div data-chat-header>
+      <div class="_headerContainer_1bx5t_1">
+        <div class="_headerLeft_1bx5t_163">
+          <button class="chat-back" aria-label="Back">‹</button>
+          <div class="avatar58"></div>
+          <span style="font-weight:600">Narrator</span>
+        </div>
+        <div class="_headerCenter_1bx5t_1877"><span class="proxy-badge">using proxy</span></div>
+        <button class="control-btn" id="open-settings" style="margin-left:auto">API settings</button>
+      </div>
+    </div>
+    <div class="_messagesWrapper_1reev_1">
+      <div class="_messagesMain_1reev_15">
+        <div class="_scroller_1reev_25" id="scroller">
+          <li class="_messageDisplayWrapper_1iman_2">
+            <div class="_messageContent_1iman_72">
+              <div class="_messageAvatarContainer_1gbf7_271"></div>
+              <div class="_messageBody_1iman_116">
+                <div class="_nameContainer_1gbf7_243"><span class="_nameText_1gbf7_250">Narrator</span></div>
+                <div class="msg-text">The lantern light catches on wet stone as the rain keeps falling over the harbor. <a href="http://127.0.0.1:4173/mock-bridge/img/mock-1.png">Image</a> · ambience: <a href="https://example.com/rain.mp3">audio</a> · scene notes: <a href="https://example.com/notes.pdf">notes.pdf</a></div>
+                <div class="_messageControls_1iman_64">
+                  <div class="_controlPanel_1gbf7_2">
+                    <button class="_controlPanelButton_1gbf7_13" title="Edit message">✎</button>
+                    <button class="_controlPanelButton_1gbf7_13" title="Copy message">⧉</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </li>
+          <li class="_messageDisplayWrapper_1iman_2">
+            <div class="_messageContent_1iman_72">
+              <div class="_messageAvatarContainer_1gbf7_271" style="background:linear-gradient(135deg,#10b981,#0ea5e9)"></div>
+              <div class="_messageBody_1iman_116">
+                <div class="_nameContainer_1gbf7_243"><span class="_nameText_1gbf7_250">You</span></div>
+                <div class="msg-text">I step beneath the awning and look back toward the docks. <a href="https://example.com/docks.png">docks.png</a></div>
+              </div>
+            </div>
+          </li>
+        </div>
+      </div>
+    </div>
+    <div class="_chatInputContainer_1ffjz_1">
+      <div class="_chatInputWrapper_1ffjz_17">
+        <div class="_chatInputInner_1ffjz_30" data-chat-composer>
+          <textarea class="_chatTextarea_1e2lg_1" rows="1" placeholder="Enter to send. Shift+Enter for linebreak."></textarea>
+          <div class="_controlsRow_1ffjz_45">
+            <div class="_controlsLeft_1ffjz_53">
+              <button class="control-btn" id="persona-btn"><span class="persona-dot"></span> BOB</button>
+            </div>
+            <div class="_controlsRight_1ffjz_61">
+              <button class="_thinkingTrigger_cmayf_2" id="thinking-btn">High <span style="opacity:.6">⌄</span></button>
+              <button class="_sendButton_5a2bc_26" id="send-btn" aria-label="Send">
+                <svg viewBox="0 0 24 24" width="16" height="16" fill="currentColor"><path d="M3 20l18-8L3 4v6l12 2-12 2z"/></svg>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="thinking-popover" id="thinking-popover">
+  <h4>Thinking level</h4>
+  <div class="thinking-row">
+    <button class="thinking-pill">Off</button><button class="thinking-pill">Low</button><button class="thinking-pill">Medium</button><button class="thinking-pill active">High</button><button class="thinking-pill">Max</button>
+  </div>
+</div>
+
+<div class="modal-backdrop" id="settings-modal">
+  <div class="_panel_rum1c_2">
+    <div class="_header_rum1c_40"><span>Settings</span><button class="_fieldActionBtn_rum1c_558" id="close-settings">Close</button></div>
+    <div class="tabs"><button class="tab active">Settings</button><button class="tab">Memory</button><button class="tab">Customize</button></div>
+    <div class="_panelContent_tjtly_50" style="padding:12px 14px 16px">
+      <div style="font-size:12px;opacity:.65;margin-bottom:10px">Proxy configurations for chat completions. Configure where JanitorAI sends model requests.</div>
+      <div class="_editForm_rum1c_486">
+        <div class="_editFormHeader_rum1c_493"><span class="_editFormTitle_rum1c_501">Editing: OpenCode GO (Copy)</span></div>
+        <div class="_formGroup_rum1c_520">
+          <label class="_formFieldLabel_rum1c_526" for="proxy-name">Name</label>
+          <input id="proxy-name" class="_formInput_rum1c_329" value="OpenCode GO (Copy)" autocomplete="off">
+        </div>
+        <div class="_formGroup_rum1c_520">
+          <div class="_formFieldLabelRow_rum1c_533">
+            <label class="_formFieldLabel_rum1c_526" for="proxy-url">Proxy URL</label>
+            <button class="_fieldActionBtn_rum1c_558" id="add-completions">Add /chat/completions</button>
+          </div>
+          <input id="proxy-url" type="url" class="_formInput_rum1c_329" value="https://bridge.example/v1" autocomplete="off">
+        </div>
+        <div class="_formGroup_rum1c_520">
+          <div class="_formFieldLabelRow_rum1c_533">
+            <label class="_formFieldLabel_rum1c_526" for="proxy-key">API key</label>
+            <div class="_fieldInlineGroup_rum1c_546"><button class="_fieldActionBtn_rum1c_558">Show</button><button class="_fieldActionBtn_rum1c_558">Copy</button></div>
+          </div>
+          <input id="proxy-key" type="text" class="_formInput_rum1c_329" placeholder="sk-... (optional)" autocomplete="off">
+        </div>
+        <div class="_formGroup_rum1c_520">
+          <label class="_formFieldLabel_rum1c_526" for="proxy-model">Model</label>
+          <input id="proxy-model" class="_formInput_rum1c_329" value="mimo-v2.6-flash" autocomplete="off">
+        </div>
+        <div class="_formGroup_rum1c_520">
+          <div class="_formFieldLabelRow_rum1c_533"><span class="_formFieldLabel_rum1c_526">Thinking</span><button class="_fieldActionBtn_rum1c_558">Look up on OpenRouter</button></div>
+          <div class="form-hint">Pick the thinking levels your proxy supports.</div>
+          <div class="thinking-row"><button class="thinking-pill">Off</button><button class="thinking-pill">Low</button><button class="thinking-pill">Medium</button><button class="thinking-pill active">High</button><button class="thinking-pill">Max</button></div>
+        </div>
+        <div class="_formGroup_rum1c_520">
+          <label class="_formFieldLabel_rum1c_526" for="proxy-prompt">Custom prompt</label>
+          <textarea id="proxy-prompt" class="_formTextarea_rum1c_354" placeholder="Override the system prompt for this proxy..."></textarea>
+          <div class="form-hint">Sent only while this proxy is active, at the top of every request.</div>
+        </div>
+        <div class="_editFormFooter_rum1c_511">
+          <div class="_docsEditVerbs_rum1c_3137"><button class="_fieldActionBtn_rum1c_558">Test</button><button class="_fieldActionBtn_rum1c_558">Duplicate</button><button class="_fieldActionBtn_rum1c_558">Delete</button></div>
+          <div class="_docsEditCommit_rum1c_3149"><button class="_inlineButton_rum1c_406">Cancel</button><button class="_inlineButton_rum1c_406 _inlineButtonPrimary_rum1c_434">Save</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+  const ta = document.querySelector('._chatTextarea_1e2lg_1');
+  const scroller = document.getElementById('scroller');
+  const send = document.getElementById('send-btn');
+  const textOf = () => ta.value;
+  ta.addEventListener('input', () => { ta.style.height = 'auto'; ta.style.height = Math.min(180, ta.scrollHeight) + 'px'; });
+  window.mockSend = () => {
+    const text = textOf().trim(); if (!text) return;
+    const li = document.createElement('li'); li.className = '_messageDisplayWrapper_1iman_2';
+    li.innerHTML = '<div class="_messageContent_1iman_72"><div class="_messageAvatarContainer_1gbf7_271" style="background:linear-gradient(135deg,#10b981,#0ea5e9)"></div><div class="_messageBody_1iman_116"><div class="_nameContainer_1gbf7_243"><span class="_nameText_1gbf7_250">You</span></div><div class="msg-text"></div></div></div>';
+    li.querySelector('.msg-text').textContent = text;
+    scroller.appendChild(li); ta.value = ''; ta.focus(); scroller.scrollTop = scroller.scrollHeight;
+  };
+  send.addEventListener('click', (e) => { e.preventDefault(); mockSend(); });
+  ta.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); mockSend(); } });
+  const modal = document.getElementById('settings-modal');
+  document.getElementById('open-settings').addEventListener('click', () => modal.classList.add('open'));
+  document.getElementById('close-settings').addEventListener('click', () => modal.classList.remove('open'));
+  modal.addEventListener('click', (e) => { if (e.target === modal) modal.classList.remove('open'); });
+  const pop = document.getElementById('thinking-popover'); const btn = document.getElementById('thinking-btn');
+  btn.addEventListener('click', (e) => { e.stopPropagation(); pop.classList.toggle('open'); });
+  document.addEventListener('click', () => pop.classList.remove('open'));
+  pop.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const pill = e.target.closest('.thinking-pill'); if (!pill) return;
+    pop.querySelectorAll('.thinking-pill').forEach(p => p.classList.toggle('active', p === pill));
+    btn.firstChild.textContent = pill.textContent + ' ';
+    pop.classList.remove('open');
+  });
+  // deterministic visual/test states: ?state=chips|route|sheet|attached
+  window.addEventListener('load', () => {
+    const params = new URLSearchParams(location.search);
+    const state = params.get('state');
+    if (params.get('theme') === 'light') {
+      const r = document.documentElement.style;
+      r.setProperty('--bg-primary', '#f6f5f8');
+      r.setProperty('--bg-secondary', '#ffffff');
+      r.setProperty('--colour-text', '#1d1b22');
+      r.setProperty('--colour-surface-elevated-secondary', '#ffffff');
+      r.setProperty('--colour-thinking-surface', '#ffffff');
+      r.setProperty('--colour-thinking-text', '#1d1b22');
+      r.setProperty('--colour-composer-menu-hover', '#00000010');
+      r.setProperty('--colour-black-a15', 'rgba(0,0,0,.08)');
+      document.documentElement.setAttribute('data-theme', 'light');
+      const st = document.createElement('style');
+      st.textContent = 'div[data-chat-header]{background:#fff!important;border-color:#00000014!important}._chatInputInner_1ffjz_30{background:#ffffffdd!important;border-color:#7c3aed!important}._messageControls_1iman_64{}._panel_rum1c_2,.thinking-popover,.modal-backdrop{background:#fff!important;color:#1d1b22!important}.msg-text a{color:#6d28d9!important}.chat-back:hover{background:#00000008!important}';
+      document.head.appendChild(st);
+    }
+    if (state === 'route') modal.classList.add('open');
+    if (state === 'sheet') setTimeout(() => window.JanitorZen && window.JanitorZen.openSettings(), 500);
+    if (state === 'chips' || state === 'attached') {
+      setTimeout(() => {
+        ta.value = '![harbor.png](https://bridge.example/img/harbor.png) [audio:rain.mp3](https://bridge.example/img/rain.mp3)';
+        ta.dispatchEvent(new Event('input', { bubbles: true }));
+      }, 300);
+    }
+  });
+})();
+</script>
+<script>
+  // local visual/dev mode only: point the kit at the mock bridge on this origin
+  if (location.hostname === '127.0.0.1') {
+    try {
+      if (!localStorage.getItem('zen.settings.v2')) {
+        localStorage.setItem('zen.settings.v2', JSON.stringify({
+          schema: 2, debug: false,
+          bridge: { base: location.origin + '/mock-bridge', manual: true, pinned: true, source: 'manual' },
+          auth: { token: '', storeOpen: true },
+          ui: { placement: 'auto', previews: true },
+          kinds: { image: true, audio: true, file: true },
+          caps: null, diag: []
+        }));
+      }
+    } catch (e) {}
+  }
+</script>
+<!--ZEN_SCRIPT--><script src="../dist/janitorai-zen.user.js"></script>
+</body>
+</html>

@@ -1,0 +1,752 @@
+// JanitorKit features: composer attach, attachment chips, inline rendering,
+// drag & drop, paste, Zen quick sheet, proxy-editor route harness, diagnostics.
+
+import { get, patch, logDiag, redactedDiagnostics } from './settings.js';
+import { bridgeBase, upload, ensureToken, verifyAndLearn, forgetBridge, health, routePreview, testChat, refreshCapabilities } from './bridge.js';
+import { composer, editorText, insertAtCaret, replaceInEditor, messageRows, $, $$, schedule, isChatPage } from './dom.js';
+import { button, el, modal, root, svgIcon, toast } from './ui.js';
+
+export type Kind = 'image' | 'audio' | 'file';
+type State = 'uploading' | 'ready' | 'failed';
+interface Attachment {
+  id: string; kind: Kind; name: string; mime: string; size: number;
+  state: State; file?: File; remoteUrl?: string; markdown?: string; error?: string;
+  previewUrl?: string;
+}
+
+const attachments = new Map<string, Attachment>();
+const byMarkdown = new Map<string, string>(); // markdown -> attachment id
+let lastFailure: any = null;
+let composerMounted = false;
+let fallbackEl: HTMLElement | null = null;
+let harness: HTMLElement | null = null;
+
+const IMG_RE = /!\[([^\]]*)\]\((https?:\/\/[^)\s]+)\)/g;
+const AUDIO_RE = /\[audio(?::([^\]]*))?\]\((https?:\/\/[^)\s]+)\)/g;
+const FILE_RE = /\[file(?::([^\]]*))?\]\((https?:\/\/[^)\s]+)\)/g;
+const IMG_EXT = /\.(png|jpe?g|webp|gif)(\?|$)/i;
+const AUDIO_EXT = /\.(mp3|wav|ogg|opus|m4a|flac)(\?|$)/i;
+const FILE_EXT = /\.(pdf|txt|md|docx?|csv|json|epub)(\?|$)/i;
+
+function uid(): string {
+  try { return crypto.randomUUID(); } catch { return 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+}
+
+function safeName(name: string): string {
+  return (name || 'file').replace(/[\[\](){}<>]/g, '').slice(0, 60) || 'file';
+}
+
+function kindForFile(file: File): Kind {
+  if (/^image\//i.test(file.type) || IMG_EXT.test(file.name)) return 'image';
+  if (/^audio\//i.test(file.type) || AUDIO_EXT.test(file.name)) return 'audio';
+  return 'file';
+}
+
+function kindEnabled(kind: Kind): boolean {
+  const k = get().kinds;
+  if (kind === 'image') return true;
+  return !!k[kind];
+}
+
+function kindLabel(kind: Kind): string {
+  return kind === 'image' ? 'image' : kind === 'audio' ? 'audio' : 'file';
+}
+
+// ---------------------------------------------------------------------------
+// Composer UI: attach button, Zen settings button, chips strip
+// ---------------------------------------------------------------------------
+export function ensureComposerUi(): void {
+  if (!isChatPage()) { removeComposerUi(); return; }
+  const c = composer();
+  if (!c.row || !c.inner) { maybeFallback(); return; }
+  if (!composerMounted) {
+    const wrap = el('div', 'zk-composer-actions');
+    wrap.setAttribute('data-zen', 'composer-actions');
+    const attach = button('', { icon: 'paperclip', title: 'Attach image, audio or file', kind: 'ghost' });
+    attach.classList.add('zk-attach');
+    attach.setAttribute('aria-label', 'Attach file');
+    attach.addEventListener('click', () => pickFiles());
+    const dot = el('span', 'zk-dot');
+    attach.appendChild(dot);
+    const zen = button('', { icon: 'sparkle', title: 'Zen settings and diagnostics', kind: 'ghost' });
+    zen.addEventListener('click', openZenSheet);
+    wrap.append(attach, zen);
+    const leftHost = c.left || c.row;
+    leftHost.insertBefore(wrap, leftHost.firstChild);
+    composerMounted = true;
+    updateBridgeDot();
+    removeFallback();
+    logDiag('ui', 'info', 'composer actions mounted');
+  }
+  ensureChipsHost(c.inner);
+  renderChips();
+}
+
+function ensureChipsHost(inner: HTMLElement): HTMLElement {
+  let host = inner.querySelector(':scope > .zk-chips') as HTMLElement | null;
+  if (!host) {
+    host = el('div', 'zk-chips');
+    host.setAttribute('data-zen', 'chips');
+    const editor = inner.querySelector('textarea,[contenteditable="true"],.ql-editor');
+    if (editor) inner.insertBefore(host, editor); else inner.appendChild(host);
+  }
+  return host;
+}
+
+export function setBridgeDot(mode: 'ok' | 'warn' | 'off'): void {
+  const dot = document.querySelector('.zk-attach .zk-dot');
+  if (!dot) return;
+  dot.classList.toggle('ok', mode === 'ok');
+  dot.classList.toggle('warn', mode === 'warn');
+}
+
+function updateBridgeDot(): void {
+  const s = get();
+  setBridgeDot(!s.bridge.base ? 'off' : s.bridge.version ? 'ok' : 'warn');
+}
+
+function removeComposerUi(): void {
+  if (composerMounted) {
+    $('[data-zen="composer-actions"]')?.remove();
+    $('[data-zen="chips"]')?.remove();
+    composerMounted = false;
+  }
+}
+
+function maybeFallback(): void {
+  if (fallbackEl || !isChatPage()) return;
+  window.setTimeout(() => {
+    if (composerMounted || !isChatPage()) return;
+    if (fallbackEl) return;
+    fallbackEl = el('div', 'zk-fallback');
+    const attach = button('Attach', { icon: 'paperclip', kind: 'primary', title: 'Attach file', onClick: pickFiles });
+    const zen = button('Zen', { icon: 'sparkle', kind: 'ghost', title: 'Zen settings', onClick: openZenSheet });
+    fallbackEl.append(attach, zen);
+    root().appendChild(fallbackEl);
+    logDiag('ui', 'warn', 'composer not found, using floating fallback');
+  }, 4000);
+}
+
+function removeFallback(): void {
+  fallbackEl?.remove();
+  fallbackEl = null;
+}
+
+// ---------------------------------------------------------------------------
+// File selection / attach flow
+// ---------------------------------------------------------------------------
+let fileInput: HTMLInputElement | null = null;
+function pickFiles(): void {
+  ensureToken().catch(() => { /* bridge may be offline; upload will explain */ });
+  if (!fileInput) {
+    fileInput = document.createElement('input');
+    fileInput.type = 'file';
+    fileInput.multiple = true;
+    fileInput.style.display = 'none';
+    document.body.appendChild(fileInput);
+    fileInput.addEventListener('change', () => {
+      const files = Array.from(fileInput?.files || []);
+      if (fileInput) fileInput.value = '';
+      if (files.length) attachFiles(files);
+    });
+  }
+  const caps = get().caps?.features || {};
+  const accepts: string[] = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
+  if (caps.audio || get().kinds.audio) accepts.push('audio/*');
+  if (caps.files || get().kinds.file) accepts.push('application/pdf', 'text/plain', '.md', '.txt', '.csv', '.json');
+  fileInput.accept = accepts.join(',');
+  fileInput.click();
+}
+
+export async function attachFiles(files: File[]): Promise<void> {
+  const list = files.filter(Boolean);
+  if (!list.length) return;
+  if (!bridgeBase()) {
+    toast('Zen bridge not configured yet. Open a chat once (it learns the bridge), or set it in Zen settings.', 'warn');
+    return;
+  }
+  for (const file of list) {
+    const kind = kindForFile(file);
+    if (!kindEnabled(kind)) {
+      toast(`${kindLabel(kind)} attachments are not supported by this bridge yet.`, 'warn');
+      continue;
+    }
+    const rec: Attachment = {
+      id: uid(), kind, name: safeName(file.name), mime: file.type || '', size: file.size,
+      state: 'uploading', file,
+    };
+    if (kind === 'image') { try { rec.previewUrl = URL.createObjectURL(file); } catch { /* ignore */ } }
+    attachments.set(rec.id, rec);
+    renderChips();
+    doUpload(rec);
+  }
+}
+
+async function doUpload(rec: Attachment): Promise<void> {
+  rec.state = 'uploading';
+  rec.error = undefined;
+  renderChips();
+  try {
+    const file = rec.file;
+    if (!file) throw new Error('NO_FILE');
+    const res = await upload(file);
+    rec.state = 'ready';
+    rec.remoteUrl = res.url;
+    rec.markdown = tokenFor(rec, res.url);
+    byMarkdown.set(rec.markdown, rec.id);
+    const ok = insertAtCaret(rec.markdown + (rec.kind === 'image' ? '\n' : ''));
+    if (!ok) throw new Error('NO_EDITOR');
+    logDiag('attach', 'info', `attached ${rec.name} -> ${res.url}`, { kind: rec.kind, size: rec.size });
+  } catch (e: any) {
+    rec.state = 'failed';
+    const code = String(e && e.message || e);
+    rec.error = code;
+    logDiag('attach', 'error', 'upload failed: ' + code, { name: rec.name, kind: rec.kind });
+    if (code === 'BAD_TOKEN') toast('The bridge rejected the upload token. Send one normal chat message to re-bind, then retry.', 'warn', 5200);
+    else if (code === 'NO_BRIDGE') toast('Zen bridge is not learned yet. Send one chat message so it can be discovered.', 'warn');
+    else if (code === 'TOO_BIG') toast(`"${rec.name}" is larger than the bridge upload limit.`, 'error');
+    else if (code === 'Timeout') toast('Upload timed out. Check that the bridge/tunnel is reachable.', 'error');
+    else toast(`Could not attach "${rec.name}" (${code}).`, 'error');
+  }
+  renderChips();
+}
+
+function tokenFor(rec: Attachment, url: string): string {
+  if (rec.kind === 'image') return `![${rec.name}](${url})`;
+  if (rec.kind === 'audio') return `[audio:${rec.name}](${url})`;
+  return `[file:${rec.name}](${url})`;
+}
+
+// ---------------------------------------------------------------------------
+// Chips: derived from markdown already in the editor (source of truth) plus
+// pending/failed records that have no markdown yet.
+// ---------------------------------------------------------------------------
+interface RenderedToken { kind: Kind; name: string; url: string; markdown: string }
+
+function scanTokens(text: string): RenderedToken[] {
+  const out: RenderedToken[] = [];
+  for (const re of [IMG_RE, AUDIO_RE, FILE_RE]) re.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = IMG_RE.exec(text))) out.push({ kind: 'image', name: m[1] || 'image', url: m[2], markdown: m[0] });
+  while ((m = AUDIO_RE.exec(text))) out.push({ kind: 'audio', name: m[1] || 'audio file', url: m[2], markdown: m[0] });
+  while ((m = FILE_RE.exec(text))) out.push({ kind: 'file', name: m[1] || 'file', url: m[2], markdown: m[0] });
+  return out;
+}
+
+function adoptToken(t: RenderedToken): Attachment {
+  for (const rec of attachments.values()) if (rec.remoteUrl === t.url) return rec;
+  const rec: Attachment = { id: uid(), kind: t.kind, name: t.name, mime: '', size: 0, state: 'ready', remoteUrl: t.url, markdown: t.markdown };
+  attachments.set(rec.id, rec);
+  byMarkdown.set(t.markdown, rec.id);
+  return rec;
+}
+
+export function renderChips(): void {
+  const c = composer();
+  if (!c.inner) return;
+  const host = ensureChipsHost(c.inner);
+  const text = editorText();
+  const tokens = scanTokens(text);
+  const inText = new Set(tokens.map((t) => t.url));
+  const pending = Array.from(attachments.values()).filter((r) => !r.remoteUrl || !inText.has(r.remoteUrl));
+  // prune stale ready records whose markdown was removed from the editor
+  for (const rec of Array.from(attachments.values())) {
+    if (rec.state === 'ready' && rec.remoteUrl && !inText.has(rec.remoteUrl)) {
+      attachments.delete(rec.id);
+      if (rec.markdown) byMarkdown.delete(rec.markdown);
+    }
+  }
+  const items: Attachment[] = [...tokens.map(adoptToken), ...pending];
+  host.textContent = '';
+  host.classList.toggle('zk-has', items.length > 0);
+  for (const rec of items) host.appendChild(chipEl(rec));
+}
+
+function chipEl(rec: Attachment): HTMLElement {
+  const chip = el('div', 'zk-chip zk-' + rec.state);
+  chip.setAttribute('data-zen', 'chip');
+  chip.dataset.id = rec.id;
+  if (rec.kind === 'image' && rec.previewUrl) {
+    const img = document.createElement('img');
+    img.src = rec.previewUrl;
+    img.alt = '';
+    img.onerror = () => { img.replaceWith(iconBox(rec.kind)); };
+    chip.appendChild(img);
+  } else chip.appendChild(iconBox(rec.kind));
+  const meta = el('div', 'zk-chip-meta');
+  meta.append(el('span', 'zk-chip-name', rec.name));
+  const stateText = rec.state === 'uploading' ? 'Uploading…' : rec.state === 'failed' ? 'Failed — retry' : 'Ready';
+  meta.append(el('span', 'zk-chip-state', stateText));
+  chip.appendChild(meta);
+  if (rec.state === 'failed') {
+    const retry = el('button', 'zk-chip-retry') as HTMLButtonElement;
+    retry.type = 'button';
+    retry.title = 'Retry upload';
+    retry.setAttribute('aria-label', 'Retry upload');
+    retry.innerHTML = svgIcon('retry', 14);
+    retry.addEventListener('click', () => { if (rec.file) doUpload(rec); });
+    chip.appendChild(retry);
+  }
+  const x = el('button', 'zk-chip-x') as HTMLButtonElement;
+  x.type = 'button';
+  x.title = 'Remove attachment';
+  x.setAttribute('aria-label', 'Remove ' + rec.name);
+  x.innerHTML = svgIcon('x', 14);
+  x.addEventListener('click', () => removeAttachment(rec));
+  chip.appendChild(x);
+  return chip;
+}
+
+function iconBox(kind: Kind): HTMLElement {
+  const box = el('span', 'zk-chip-icon');
+  box.innerHTML = svgIcon(kind === 'audio' ? 'audio' : kind === 'file' ? 'file' : 'image', 16);
+  return box;
+}
+
+function removeAttachment(rec: Attachment): void {
+  if (rec.markdown) replaceInEditor(rec.markdown, '');
+  if (rec.previewUrl) { try { URL.revokeObjectURL(rec.previewUrl); } catch { /* ignore */ } }
+  attachments.delete(rec.id);
+  if (rec.markdown) byMarkdown.delete(rec.markdown);
+  renderChips();
+}
+
+// ---------------------------------------------------------------------------
+// Paste / drag & drop
+// ---------------------------------------------------------------------------
+export function bindPaste(): void {
+  document.addEventListener('paste', (e: ClipboardEvent) => {
+    if (!isChatPage()) return;
+    const c = composer();
+    const target = e.target as Node | null;
+    if (!c.editor || !target) return;
+    if (!(target === c.editor || c.editor.contains(target))) return;
+    const dt = e.clipboardData;
+    if (!dt) return;
+    const files = Array.from(dt.files || []).filter((f) => /^(image|audio)\//i.test(f.type || ''));
+    if (!files.length) return;
+    e.preventDefault();
+    attachFiles(files);
+  }, true);
+}
+
+let dragDepth = 0;
+export function bindDragDrop(): void {
+  const styleId = 'zk-drop-style';
+  if (!document.getElementById(styleId)) {
+    const st = document.createElement('style');
+    st.id = styleId;
+    st.textContent = '.zk-drop-active{outline:2px dashed var(--colour-purple-500,#8b5cf6)!important;outline-offset:3px;border-radius:.6rem}.zk-drag-hint{position:fixed;left:50%;top:14px;transform:translateX(-50%);z-index:2147482500;padding:.5rem .9rem;border-radius:999px;background:var(--colour-surface-elevated-secondary,#212121);border:1px solid var(--colour-purple-500,#8b5cf6);font-size:.78rem;color:var(--colour-text,#ececec);pointer-events:none}';
+    document.head.appendChild(st);
+  }
+  const isDroppable = (e: DragEvent) => {
+    const types = e.dataTransfer ? Array.from(e.dataTransfer.types) : [];
+    return types.includes('Files') || types.includes('text/uri-list');
+  };
+  const hint = (show: boolean) => {
+    let h = document.getElementById('zk-drag-hint');
+    if (show && !h) {
+      h = el('div', 'zk-drag-hint', 'Drop to attach');
+      h.id = 'zk-drag-hint';
+      root().appendChild(h);
+      composer().inner?.classList.add('zk-drop-active');
+    }
+    if (!show && h) {
+      h.remove();
+      composer().inner?.classList.remove('zk-drop-active');
+    }
+  };
+  document.addEventListener('dragenter', (e) => {
+    if (!isChatPage() || !isDroppable(e)) return;
+    dragDepth++; hint(true);
+  });
+  document.addEventListener('dragover', (e) => {
+    if (!isChatPage() || !isDroppable(e)) return;
+    e.preventDefault();
+    if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+  });
+  document.addEventListener('dragleave', () => {
+    if (dragDepth > 0) dragDepth--;
+    if (dragDepth === 0) hint(false);
+  });
+  document.addEventListener('drop', (e) => {
+    dragDepth = 0; hint(false);
+    if (!isChatPage()) return;
+    const dt = e.dataTransfer;
+    if (!dt) return;
+    const files = Array.from(dt.files || []).filter((f) => /^(image|audio|application\/pdf|text\/)/i.test(f.type || '') || FILE_EXT.test(f.name));
+    let uri = '';
+    try { uri = (dt.getData('text/uri-list') || dt.getData('text/plain') || '').trim().split(/\s+/)[0] || ''; } catch { /* ignore */ }
+    if (!files.length && !/^https?:\/\//i.test(uri)) return;
+    e.preventDefault();
+    if (files.length) { attachFiles(files); return; }
+    if (IMG_EXT.test(uri)) insertAtCaret(`![${safeName(decodeURIComponent(uri.split('/').pop() || 'image').split('?')[0])}](${uri})\n`);
+    else toast('Only image links can be attached by drop.', 'warn');
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Inline rendering of attachments in messages
+// ---------------------------------------------------------------------------
+const imageBlob = new Map<string, string>();
+const MAX_ROWS = 12;
+
+export function scanMessages(): void {
+  if (!get().ui.previews) return;
+  if (!isChatPage()) return;
+  for (const row of messageRows()) {
+    const body = row.querySelector('[class*="_messageBody_"]') || row;
+    fillRow(body as HTMLElement);
+  }
+}
+
+function fillRow(body: HTMLElement): void {
+  const anchors = $$<HTMLAnchorElement>('a[href]', body);
+  const nodes: HTMLElement[] = [];
+  let host: Element | null = null;
+  let count = body.querySelectorAll('.zk-attachments .zk-fig,.zk-attachments .zk-media').length;
+  for (const a of anchors) {
+    if (count >= MAX_ROWS) break;
+    if (a.dataset.zkDone) continue;
+    if (a.closest('.zk-fig,.zk-media,.zk-attachments')) continue;
+    const href = a.getAttribute('href') || '';
+    if (!/^https?:\/\//i.test(href)) continue;
+    let node: HTMLElement | null = null;
+    if (IMG_EXT.test(href) && href.length < 2000) {
+      node = buildImage(a, href);
+    } else if (AUDIO_EXT.test(href)) {
+      node = buildCard(a, 'audio', href);
+    } else if (FILE_EXT.test(href)) {
+      node = buildCard(a, 'file', href);
+    }
+    if (!node) continue;
+    if (!host) {
+      host = a.parentElement || body;
+      if (host === document.body) host = a;
+    }
+    a.dataset.zkDone = '1';
+    // replace the raw link text with a small inline reference icon; the tray
+    // below the message carries the actual media (no dangling words, no wide
+    // images breaking the message's text flow).
+    const kind = node.classList.contains('zk-fig') ? 'image' : (node.querySelector('.zk-media-play') ? 'audio' : 'file');
+    a.dataset.zkText = a.textContent || '';
+    a.classList.add('zk-inline-ref');
+    a.textContent = '';
+    a.innerHTML = svgIcon(kind === 'image' ? 'image' : kind === 'audio' ? 'audio' : 'file', 12);
+    a.title = (kind === 'image' ? 'image' : kind) + ' attachment';
+    nodes.push(node);
+    count += 1;
+  }
+  if (!nodes.length) return;
+  let tray = body.querySelector(':scope > .zk-attachments') as HTMLElement | null;
+  if (!tray) {
+    tray = el('div', 'zk-attachments');
+    tray.setAttribute('data-zen', 'attachments');
+    const anchorEl = host as Element;
+    anchorEl.insertAdjacentElement('afterend', tray);
+  }
+  for (const n of nodes) tray.appendChild(n);
+}
+
+function buildImage(anchor: HTMLAnchorElement, url: string): HTMLElement {
+  const fig = el('figure', 'zk-fig');
+  fig.dataset.zkUrl = url;
+  const img = document.createElement('img');
+  img.alt = anchor.textContent || 'image';
+  img.loading = 'lazy';
+  img.referrerPolicy = 'no-referrer';
+  const fail = () => {
+    fig.remove();
+    anchor.style.display = '';
+    anchor.classList.remove('zk-inline-ref');
+    anchor.textContent = anchor.dataset.zkText || 'image';
+    anchor.dataset.zkDone = '2';
+  };
+  img.addEventListener('error', fail, { once: true });
+  img.addEventListener('click', () => openLightbox(img.src || url));
+  fig.appendChild(img);
+  const isBridge = bridgeBase() && url.startsWith(bridgeBase());
+  if (isBridge) loadBridgeImage(url, img, fail); else img.src = url;
+  return fig;
+}
+
+function loadBridgeImage(url: string, img: HTMLImageElement, onFail: () => void): void {
+  const cached = imageBlob.get(url);
+  if (cached) { img.src = cached; return; }
+  import('./gm.js').then(({ gmBytes }) => gmBytes(url).then((r) => {
+    if (!r.bytes || r.status !== 200) throw new Error('fetch failed');
+    const ct = r.headers['content-type'] || 'image/png';
+    if (!/^image\//i.test(ct)) throw new Error('not an image');
+    const blobUrl = URL.createObjectURL(new Blob([r.bytes], { type: ct }));
+    imageBlob.set(url, blobUrl);
+    while (imageBlob.size > 64) { const first = imageBlob.keys().next().value as string; URL.revokeObjectURL(imageBlob.get(first) as string); imageBlob.delete(first); }
+    img.src = blobUrl;
+  }).catch(() => onFail())).catch(() => onFail());
+}
+
+function buildCard(anchor: HTMLAnchorElement, kind: 'audio' | 'file', url: string): HTMLElement {
+  const card = el('div', 'zk-media');
+  card.dataset.zkUrl = url;
+  const icon = el('span', 'zk-media-icon');
+  icon.innerHTML = svgIcon(kind === 'audio' ? 'audio' : 'file', 16);
+  const meta = el('div', 'zk-media-meta');
+  const name = decodeURIComponent((url.split('/').pop() || kind).split('?')[0]);
+  meta.append(el('span', 'zk-media-name', name));
+  const ext = (url.split('?')[0].split('.').pop() || '').toLowerCase();
+  if (kind === 'audio') meta.append(el('span', 'zk-media-kind', '.' + ext));
+  if (kind === 'audio') {
+    const play = el('button', 'zk-media-play') as HTMLButtonElement;
+    play.type = 'button';
+    play.title = 'Play attachment';
+    play.setAttribute('aria-label', 'Play ' + name);
+    play.innerHTML = svgIcon('play', 12);
+    const time = el('span', 'zk-media-time', '0:00');
+    const audio = document.createElement('audio');
+    audio.preload = 'none';
+    audio.src = url;
+    const fmt = (n: number) => {
+      if (!isFinite(n) || n < 0) return '0:00';
+      const m = Math.floor(n / 60); const sec = Math.floor(n % 60);
+      return m + ':' + String(sec).padStart(2, '0');
+    };
+    let loading = false;
+    play.addEventListener('click', async () => {
+      if (loading) return;
+      loading = true;
+      try {
+        if (!audio.src || audio.error) audio.src = url;
+        if (audio.paused) { await audio.play(); play.innerHTML = svgIcon('pause', 12); }
+        else { audio.pause(); play.innerHTML = svgIcon('play', 12); }
+      } catch {
+        const isBridge = bridgeBase() && url.startsWith(bridgeBase());
+        if (isBridge) {
+          try {
+            const { gmBytes } = await import('./gm.js');
+            const r = await gmBytes(url);
+            if (r.bytes) { audio.src = URL.createObjectURL(new Blob([r.bytes], { type: r.headers['content-type'] || 'audio/mpeg' })); await audio.play(); play.innerHTML = svgIcon('pause', 12); return; }
+          } catch { /* fall through */ }
+        }
+        toast('Could not play this audio attachment', 'warn');
+      } finally { loading = false; }
+    });
+    audio.addEventListener('pause', () => { play.innerHTML = svgIcon('play', 12); });
+    audio.addEventListener('ended', () => { play.innerHTML = svgIcon('play', 12); audio.currentTime = 0; });
+    audio.addEventListener('loadedmetadata', () => { time.textContent = fmt(audio.duration); });
+    card.append(icon, meta, play, time);
+  } else {
+    const open = el('a', 'zk-media-open') as HTMLAnchorElement;
+    open.href = url; open.target = '_blank'; open.rel = 'noopener noreferrer nofollow';
+    open.title = 'Open attachment';
+    open.setAttribute('aria-label', 'Open ' + name);
+    open.innerHTML = svgIcon('external', 15);
+    open.addEventListener('click', (e) => e.stopPropagation());
+    card.append(icon, meta, open);
+  }
+  return card;
+}
+
+function openLightbox(src: string): void {
+  const lb = el('div', 'zk-lightbox');
+  const img = document.createElement('img');
+  img.src = src; img.alt = '';
+  lb.appendChild(img);
+  const close = () => { lb.remove(); document.removeEventListener('keydown', onKey, true); };
+  const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+  lb.addEventListener('click', close);
+  document.addEventListener('keydown', onKey, true);
+  root().appendChild(lb);
+}
+
+// ---------------------------------------------------------------------------
+// Zen quick sheet
+// ---------------------------------------------------------------------------
+export function openZenSheet(): void {
+  const s = get();
+  const body = el('div', 'zk-sheet');
+  const status = el('div', 'zk-row');
+  const statusMain = el('div', 'zk-row-main');
+  const dot = el('span', 'zk-tag');
+  const label = el('span', 'zk-small zk-muted', s.bridge.base ? s.bridge.base.replace(/^https?:\/\//, '') : 'No bridge learned yet');
+  const mainText = el('div', '', 'Bridge connection');
+  statusMain.append(mainText, label);
+  dot.innerHTML = s.bridge.base ? 'configured' : 'not learned';
+  status.append(statusMain, dot);
+  body.appendChild(status);
+
+  const mkRow = (title: string, value: string, cls = '') => {
+    const r = el('div', 'zk-row');
+    const m = el('div', 'zk-row-main');
+    m.append(el('span', '', title), el('span', 'zk-small zk-muted', value));
+    r.append(m);
+    if (cls) { const t = el('span', 'zk-tag ' + cls, cls); r.append(t); }
+    body.appendChild(r);
+    return r;
+  };
+  mkRow('Bridge version', s.bridge.version || 'unknown');
+  mkRow('Upload store', s.auth.storeOpen ? 'open store (no token needed)' : s.auth.token ? 'token mode (bound)' : 'not bound yet');
+  mkRow('Attachment kinds', [s.kinds.image ? 'images' : '', s.kinds.audio ? 'audio' : '', s.kinds.file ? 'files' : ''].filter(Boolean).join(' · ') || 'images');
+  if (s.caps?.limits?.max_images) mkRow('Image cap per message', String(s.caps.limits.max_images));
+  if (lastFailure) {
+    const f = el('div', 'zk-row');
+    const m = el('div', 'zk-row-main');
+    m.append(el('span', '', 'Last failed chat request'), el('span', 'zk-small zk-muted', [lastFailure.status, lastFailure.slot, lastFailure.reqId].filter(Boolean).join(' · ')));
+    f.append(m);
+    body.appendChild(f);
+  }
+  const actions = el('div', 'zk-actions');
+  actions.append(
+    button('Test connection', { icon: 'check', kind: 'ghost', onClick: async () => {
+      const h = await health();
+      toast(h.ok ? 'Bridge ok · v' + h.v : 'Bridge unreachable', h.ok ? 'info' : 'error');
+    } }),
+    button('Re-learn', { icon: 'retry', kind: 'ghost', onClick: () => {
+      forgetBridge(); toast('Bridge forgotten. Send one chat message so Zen can learn it again.', 'info', 5000);
+      modalClose?.();
+    } }),
+    button('Refresh capabilities', { icon: 'sparkle', kind: 'ghost', onClick: async () => {
+      const d = await refreshCapabilities();
+      toast(d ? 'Capabilities refreshed' : 'Could not refresh capabilities', d ? 'info' : 'warn');
+    } }),
+    button('Copy diagnostics', { icon: 'copy', kind: 'ghost', onClick: copyDiagnostics }),
+  );
+  body.appendChild(actions);
+  const manage = el('div', 'zk-field');
+  manage.append(el('span', 'zk-small zk-muted zk-mono', 'Control panel: bridge host :8082/control (loopback only)'));
+  body.appendChild(manage);
+  const footer = el('div', 'zk-small zk-muted', 'JanitorKit ' + ((typeof GM_info !== 'undefined' && GM_info?.script?.version) || 'dev') + ' · composer-first multimodal for JanitorAI');
+  footer.style.marginTop = '.7rem';
+  body.appendChild(footer);
+  const m = modal({ title: 'Zen', body });
+  var modalClose: (() => void) | null = m.close;
+}
+
+export function copyDiagnostics(): void {
+  const text = JSON.stringify(redactedDiagnostics(), null, 2);
+  const done = () => toast('Diagnostics copied (no tokens or message text)', 'info');
+  try {
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+    else fallbackCopy(text, done);
+  } catch { fallbackCopy(text, done); }
+}
+function fallbackCopy(text: string, done: () => void): void {
+  const ta = document.createElement('textarea');
+  ta.value = text; ta.style.position = 'fixed'; ta.style.opacity = '0';
+  document.body.appendChild(ta); ta.select();
+  try { document.execCommand('copy'); done(); } catch { toast('Could not copy diagnostics', 'error'); }
+  ta.remove();
+}
+
+// ---------------------------------------------------------------------------
+// Route harness inside the JanitorAI proxy-config editor
+// ---------------------------------------------------------------------------
+export function ensureRouteHarness(): void {
+  const input = $('#proxy-url') as HTMLInputElement | null;
+  if (!input) { harness = null; return; }
+  if (harness && harness.isConnected && (harness.closest('[class*="_editForm_"]') || harness.parentElement)) {
+    if (document.contains(harness)) return;
+  }
+  const group = input.closest('[class*="_formGroup_"]') || input.parentElement;
+  if (!group) return;
+  harness?.remove();
+  harness = buildHarness(input);
+  group.insertAdjacentElement('afterend', harness);
+  logDiag('route', 'info', 'route harness mounted in proxy editor');
+}
+
+function buildHarness(urlInput: HTMLInputElement): HTMLElement {
+  const box = el('div', 'zk-harness');
+  box.setAttribute('data-zen', 'route-harness');
+  const head = el('div', 'zk-harness-head');
+  head.innerHTML = svgIcon('route', 15) + '<span>Zen route</span>';
+  const routeLine = el('div', 'zk-harness-route');
+  const slot = el('span', 'zk-harness-slot', '—');
+  const why = el('span', 'zk-harness-why', 'waiting for bridge');
+  routeLine.append(slot, why);
+  const warn = el('div', 'zk-harness-warn');
+  warn.style.display = 'none';
+  const actions = el('div', 'zk-harness-actions');
+  const refresh = button('Check route', { icon: 'retry', kind: 'ghost', onClick: () => previewNow() });
+  const test = button('Test through bridge', { icon: 'check', kind: 'ghost', onClick: () => runTest() });
+  test.title = 'Sends one tiny chat request through the bridge (costs a few tokens)';
+  const out = el('div', 'zk-harness-out');
+  out.style.display = 'none';
+  actions.append(refresh, test);
+  box.append(head, routeLine, warn, actions, out);
+
+  const modelInput = () => $('#proxy-model') as HTMLInputElement | null;
+  const keyInput = () => $('#proxy-key') as HTMLInputElement | null;
+  const pathOf = (): string => {
+    const raw = (urlInput.value || '').trim();
+    if (!raw) return '/v1/chat/completions';
+    try {
+      const u = new URL(raw, location.href);
+      let p = u.pathname || '/v1';
+      if (!/\/chat\/completions$/.test(p)) p = p.replace(/\/+$/, '') + '/chat/completions';
+      return p;
+    } catch { return '/v1/chat/completions'; }
+  };
+  let timer = 0;
+  const schedulePreview = () => { window.clearTimeout(timer); timer = window.setTimeout(previewNow, 420); };
+  urlInput.addEventListener('input', schedulePreview);
+  modelInput()?.addEventListener('input', schedulePreview);
+  keyInput()?.addEventListener('input', schedulePreview);
+  const observer = new MutationObserver(() => {
+    if (!box.isConnected) { observer.disconnect(); harness = null; }
+  });
+  observer.observe(box.parentElement || document.body, { childList: true, subtree: true });
+
+  async function previewNow(): Promise<void> {
+    const base = bridgeBase();
+    if (!base) { slot.textContent = '—'; why.textContent = 'bridge not learned yet'; return; }
+    slot.textContent = '…'; why.textContent = 'checking';
+    const key = keyInput()?.value || '';
+    const d = await routePreview({ path: pathOf(), model: modelInput()?.value || '', authorization: key ? (/^bearer\s/i.test(key) ? key : 'Bearer ' + key) : '' });
+    if (!d) { slot.textContent = '?'; why.textContent = 'bridge did not answer the preview'; return; }
+    slot.textContent = d.slot || 'no route';
+    why.textContent = d.reason || '';
+    if (d.warnings && d.warnings.length) { warn.style.display = 'flex'; warn.innerHTML = svgIcon('warn', 13) + '<span>' + escapeHtml(d.warnings.join(' ')) + '</span>'; }
+    else warn.style.display = 'none';
+  }
+
+  async function runTest(): Promise<void> {
+    out.style.display = 'block';
+    out.textContent = 'Testing through the bridge…';
+    const key = keyInput()?.value || '';
+    const res = await testChat({ path: pathOf(), key, model: modelInput()?.value || '' });
+    if (!res) { out.textContent = 'Bridge unreachable or not configured.'; return; }
+    const slotH = res.headers['x-zen-slot'] || '';
+    const reasonH = res.headers['x-zen-route-reason'] || '';
+    let msg = '';
+    try { const j = JSON.parse(res.text); msg = j?.error?.message || j?.message || ''; } catch { msg = (res.text || '').slice(0, 300); }
+    out.textContent = `HTTP ${res.status}${slotH ? ' · slot ' + slotH : ''}${reasonH ? ' · ' + reasonH : ''}${msg ? '\n' + msg : ''}`;
+  }
+
+  schedulePreview();
+  return box;
+}
+
+function escapeHtml(s: string): string {
+  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+}
+
+// ---------------------------------------------------------------------------
+// Diagnostics / tap events
+// ---------------------------------------------------------------------------
+export function noteProxyFailure(detail: any): void {
+  lastFailure = { ...detail, t: Date.now() };
+  logDiag('proxy', 'warn', 'chat request failed', {
+    status: detail.status, slot: detail.slot, reason: detail.reason, reqId: detail.reqId,
+  });
+  if (detail.status === 401) {
+    toast('Your proxy rejected the request. Open Zen for the route that was used.', 'error', 6000);
+  }
+}
+
+export function attachCount(): number { return attachments.size; }
+export function attachmentsSnapshot(): any[] {
+  return Array.from(attachments.values()).map((a) => ({ id: a.id, kind: a.kind, name: a.name, size: a.size, state: a.state, remoteUrl: a.remoteUrl }));
+}
+
+export function rescanAll(): void {
+  schedule(() => { ensureComposerUi(); scanMessages(); ensureRouteHarness(); });
+}

@@ -1,0 +1,201 @@
+{
+  "chat": {
+    "route": "/chats/<numeric chat id>",
+    "root": {
+      "selectors": [
+        "._chatLayoutWrapper_aei6y_1",
+        "main"
+      ],
+      "strategy": "class-prefix",
+      "notes": "full-height flex layout; container ._chatLayoutContainer_aei6y_11; optional background ._chatLayoutBackground_aei6y_25"
+    },
+    "header": {
+      "selectors": [
+        "div[data-chat-header]"
+      ],
+      "strategy": "data-attribute (preferred)",
+      "children_hint": "back button, character name/avatar, using-api badge, right-side buttons; header height used as spacer",
+      "class_prefix": "_headerContainer_1bx5t_1"
+    },
+    "messages": {
+      "selectors": [
+        "._messagesWrapper_1reev_1",
+        "._messagesMain_1reev_15",
+        "._scroller_1reev_25"
+      ],
+      "strategy": "class-prefix",
+      "notes": "react-virtuoso scroller (._scroller_); rows are li._messageDisplayWrapper_1iman_2; header/content are siblings inside ._messageContent_1iman_72"
+    },
+    "message_row": {
+      "selectors": [
+        "li[class*=\"_messageDisplayWrapper_\"]"
+      ],
+      "strategy": "class-prefix-attribute",
+      "notes": "li has aria-busy while generating; data-index comes from the virtualizer wrapper (do not rely on data-testid)"
+    },
+    "message_body": {
+      "selectors": [
+        "[class*=\"_messageBody_\"]"
+      ],
+      "strategy": "class-prefix",
+      "notes": "body text/images; name row [class*=_nameContainer_], name text [class*=_nameText_]"
+    },
+    "message_controls": {
+      "selectors": [
+        "[class*=\"_messageControls_\"]",
+        ".controlPanel classes: [class*=\"_controlPanel_\"]"
+      ],
+      "strategy": "class-prefix",
+      "notes": "hover action row absolutely positioned top right of the message; contains edit/copy/more buttons in [class*=_controlPanel_]; per-message actions live in _moreMenu_ portals"
+    },
+    "composer": {
+      "selectors": [
+        "div[data-chat-composer]"
+      ],
+      "strategy": "data-attribute (preferred)",
+      "tree": [
+        ". _chatInputContainer_1ffjz_1 (fixed bottom, full width)",
+        ". _chatInputWrapper_1ffjz_17 (flex center)",
+        ". _chatInputInner_1ffjz_30 (max-width 42rem, column flex; optional ._prideRainbowBorder_1ffjz_83)",
+        "textarea._chatTextarea_1e2lg_1 (autosize textarea, placeholder from chat.placeholderDesktop)",
+        "div._controlsRow_1ffjz_45 (space-between, gap .5rem, padding 0 .5rem .5rem)",
+        "div._controlsLeft_1ffjz_53 (flex; command button + extras)",
+        "div._controlsRight_1ffjz_61 (flex; thinking trigger + send button)"
+      ],
+      "insertion_point_recommended": "insert an element inside div._controlsLeft_1ffjz_53 (after its existing child) or as a first child of div._controlsRow_1ffjz_45"
+    },
+    "editor": {
+      "selectors": [
+        "textarea._chatTextarea_1e2lg_1"
+      ],
+      "strategy": "class-prefix",
+      "notes": "plain autosize textarea (not Quill); enter sends, shift+enter newline; value controlled by React"
+    },
+    "send_button": {
+      "selectors": [
+        "button[class*=\"_sendButton_5a2bc_\"]",
+        "button[class*=\"_stopButton_5a2bc_\"]"
+      ],
+      "strategy": "class-prefix",
+      "notes": "aria-label from translation:send / translation:cancel; disabled while empty/generating"
+    },
+    "thinking_control": {
+      "selectors": [
+        "[class*=\"_thinkingTrigger_\"]",
+        "[class*=\"_popover_cmayf_\"]"
+      ],
+      "strategy": "class-prefix",
+      "notes": "opens thinking level popover; header settings button [class*=_headerSettings_]"
+    },
+    "bot_choices": {
+      "selectors": [
+        "[class*=\"_botChoicesContainer_\"]",
+        "[class*=\"_botChoicesSlider_\"]",
+        "[class*=\"_botChoiceButton_\"]"
+      ],
+      "strategy": "class-prefix",
+      "notes": "swipe alternatives slider + message counter; active swipe computed from translateX in community scripts"
+    },
+    "menus": {
+      "selectors": [
+        "[class*=\"_menuList_\"]",
+        "[class*=\"_menuItem_\"]",
+        "[class*=\"_menuItemContent_\"]"
+      ],
+      "strategy": "class-prefix",
+      "notes": "generic popover menu used by app menus and composer commands"
+    },
+    "scroll_to_bottom": {
+      "selectors": [
+        "[class*=\"_scrollToBottomButton_\"]"
+      ],
+      "strategy": "class-prefix"
+    },
+    "message_editor_panel": {
+      "selectors": [
+        "[class*=\"_editor_p0zr0_\"]",
+        "textarea[class*=\"_textarea_p0zr0_\"]"
+      ],
+      "strategy": "class-prefix",
+      "notes": "in-place message editor opened from the message control panel; has headerSave/headerCancel buttons and preset chips"
+    }
+  },
+  "proxy_settings_modal": {
+    "how_opened": "Profile/app menu -> Settings -> API settings (Proxy configurations); modal renders a docked panel + edit form",
+    "container": {
+      "selectors": [
+        "[class*=\"_panel_rum1c_\"]",
+        "[class*=\"_editForm_rum1c_\"]"
+      ],
+      "strategy": "class-prefix"
+    },
+    "form": {
+      "rows": [
+        {
+          "label": "Name",
+          "label_for": "proxy-name",
+          "input": "#proxy-name",
+          "class_prefixes": [
+            "_formGroup_rum1c_",
+            "_formFieldLabel_rum1c_",
+            "_formInput_rum1c_"
+          ]
+        },
+        {
+          "label": "Proxy URL",
+          "label_for": "proxy-url",
+          "input": "#proxy-url",
+          "extra": "Add /chat/completions button ([class*=_fieldActionBtn_])"
+        },
+        {
+          "label": "API key",
+          "label_for": "proxy-key",
+          "input": "#proxy-key",
+          "extra": "Show/Hide + copy buttons; input has ._masked_ when hidden"
+        },
+        {
+          "label": "Model",
+          "label_for": "proxy-model",
+          "input": "#proxy-model"
+        },
+        {
+          "label": "Thinking",
+          "note": "thinking levels component rendered after model row"
+        },
+        {
+          "label": "Custom prompt",
+          "label_for": "proxy-prompt",
+          "input": "#proxy-prompt (textarea, ._formTextarea_)"
+        }
+      ],
+      "footer": "div._editFormFooter_ with Test/Duplicate/Delete (._docsEditVerbs_) and Cancel/Save (._docsEditCommit_)",
+      "stable_hooks": [
+        "#proxy-url",
+        "#proxy-model",
+        "#proxy-key",
+        "#proxy-name",
+        "#proxy-prompt",
+        "[class*=\"_editForm_rum1c_\"]"
+      ]
+    },
+    "our_route_harness": {
+      "mount": "inside the Proxy URL form group, directly after #proxy-url input (or after Model group)",
+      "uses": [
+        "#proxy-url value",
+        "#proxy-model value",
+        "#proxy-key value (never stored/logged)",
+        "bridge POST /route/preview",
+        "bridge POST /v1/chat/completions (tiny test only, explicit click)"
+      ]
+    }
+  },
+  "stability_ranking": [
+    "data-* attributes",
+    "id selectors in settings",
+    "aria-label",
+    "class-prefix [class*=_name_] (survives hash changes)",
+    "text content heuristics",
+    "full class names (avoid)",
+    "DOM paths (avoid)"
+  ]
+}
