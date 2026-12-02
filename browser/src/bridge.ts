@@ -181,8 +181,8 @@ export async function routePreview(opts: { path: string; model?: string; authori
 export async function testChat(opts: { path: string; key: string; model: string }): Promise<{ status: number; ok: boolean; text: string; headers: Record<string, string> } | null> {
   const base = bridgeBase();
   if (!base) return null;
-  const path = '/' + String(opts.path || '/v1/chat/completions').replace(/^\/+/, '');
-  const url = base + path.replace(/\/chat\/completions$/, '') + '/chat/completions';
+  const path = String(opts.path || '/v1').trim();
+  const url = base.replace(/\/+$/, '') + (path.startsWith('/') ? path : '/' + path);
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (opts.key) headers['Authorization'] = /^bearer\s/i.test(opts.key) ? opts.key : 'Bearer ' + opts.key;
   const body = JSON.stringify({
@@ -192,7 +192,7 @@ export async function testChat(opts: { path: string; key: string; model: string 
     max_tokens: 1,
   });
   try {
-    const r = await gmXhr('POST', url.replace(/\/+$/, ''), { timeout: 45000, headers, data: body });
+    const r = await gmXhr('POST', url, { timeout: 45000, headers, data: body });
     logDiag('bridge', 'info', 'route test status ' + r.status, { slot: r.headers['x-zen-slot'], reason: r.headers['x-zen-route-reason'] });
     return { status: r.status, ok: r.ok, text: r.text, headers: r.headers };
   } catch (e) {

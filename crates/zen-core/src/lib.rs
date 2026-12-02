@@ -9,6 +9,7 @@
 //! proxy engine used by the axum server.
 
 pub mod auth;
+pub mod compat;
 pub mod config;
 pub mod diagnostics;
 pub mod doctor;

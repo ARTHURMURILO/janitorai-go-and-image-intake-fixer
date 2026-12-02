@@ -47,6 +47,8 @@ pub struct DiagEntry {
     pub intake_images: usize,
     /// Aggregated intake skip reasons, e.g. `["audio=1(disabled)"]`.
     pub intake_skipped: Vec<String>,
+    /// Provider-quirk rewrites applied to the upstream body (`compat.rs`).
+    pub compat_notes: Vec<String>,
     pub retried: bool,
 }
 
@@ -76,6 +78,7 @@ impl DiagEntry {
             request_bytes: 0,
             intake_images: 0,
             intake_skipped: Vec::new(),
+            compat_notes: Vec::new(),
             retried: false,
         }
     }

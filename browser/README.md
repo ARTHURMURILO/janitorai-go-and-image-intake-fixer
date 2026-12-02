@@ -3,7 +3,7 @@
 Composer-first multimodal companion for JanitorAI, built as a TypeScript bundle that runs as a
 Tampermonkey userscript and talks to the Zen bridge.
 
-**Status:** v2.0.0 implementation (P1). Not yet published to the userscript auto-update channel.
+**Status:** v2.0.1 published on the userscript auto-update channel.
 
 ## Commands
 
@@ -23,14 +23,15 @@ node $UI audit http://127.0.0.1:4173/ --view 1280x800,390x844
 node $UI shoot http://127.0.0.1:4173/ --out shots/base
 node $UI shoot 'http://127.0.0.1:4173/?state=chips' --out shots/chips
 node $UI shoot 'http://127.0.0.1:4173/?state=route' --out shots/route
+node $UI shoot 'http://127.0.0.1:4173/?state=doc' --out shots/doc
 node $UI shoot 'http://127.0.0.1:4173/?state=sheet' --out shots/sheet
 node $UI shoot 'http://127.0.0.1:4173/?theme=light' --out shots/light
 ```
 
 The mock page implements the real JanitorAI DOM from the production bundle map
 (`docs/jai/DOM.md`): `[data-chat-composer]`, `textarea._chatTextarea_*`, `li._messageDisplayWrapper_*`,
-the proxy settings modal with `#proxy-url/#proxy-model/#proxy-key`, and a mock Zen bridge on
-`/mock-bridge/*` so uploads, route preview and the test-chat button work locally.
+the proxy settings modal with `#proxy-url/#proxy-model/#proxy-key`, and a mock Zen bridge on the
+origin + `/mock-bridge/*` so uploads, route preview and the test-chat button work locally.
 
 ## Architecture
 
@@ -43,9 +44,10 @@ the proxy settings modal with `#proxy-url/#proxy-model/#proxy-key`, and a mock Z
   composer detection, React-safe textarea insertion, message rows, route hooks.
 - `src/ui.ts` — inline SVG icons, injected CSS (built on the site's CSS variables, light+dark),
   toast, accessible modal with focus trap/escape, buttons.
-- `src/features.ts` — attach pipeline + state machine, markdown-derived chips, inline attachment
-  tray (images/audio/playable/file cards), drag & drop, paste, quick sheet, proxy-editor route
-  harness, diagnostics, floating fallback.
+- `src/features.ts` — attach pipeline + state machine (uploads for images/audio/PDF, local inline
+  text for readable documents), markdown-derived chips, inline attachment tray (images/audio/playable/
+  file cards), drag & drop, paste, quick sheet, editable proxy-editor route harness (path field +
+  slot presets), diagnostics, floating fallback.
 - `src/main.ts` — boot, discovery wiring, observers, public `window.JanitorZen` API.
 
 ## Safety rules

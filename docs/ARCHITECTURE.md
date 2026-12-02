@@ -91,7 +91,9 @@ points at the Rust companion (`deploy/server/rollback-python.sh` restores this).
   `/route/preview`, `/img/*`, `/intake.user.js`.
 - Owner-only diagnostics on the same listener: loopback/private peer (or `ZEN_DEBUG_TOKEN`):
   `/debug/last`, `/debug/requests/<id>`, `/debug/last401`, `/debug/config`.
-- Route slots: opencode (default, `UPSTREAM_URL`), hemmingway, deepseek, xiaomi, custom1/2.
+- Route slots: opencode (default, `UPSTREAM_URL`), hemmingway, deepseek, xiaomi, subq, inferx,
+  custom1/2. SubQ and InferX carry provider quirk profiles (`compat.rs`) that rewrite restricted
+  parameters and roles before forwarding (`X-Zen-Compat` explains each rewrite).
 - Intake: images always (4 cap, dedupe, downscale, SSRF); audio/files opt-in (`MEDIA_AUDIO`,
   `MEDIA_FILES`) with capability advertisement.
 - Store: flat, strict `epoch-uuid.ext` names, quota/eviction, open read/write by default or token
@@ -103,7 +105,7 @@ Workspace: `zen-core` (library), `zen-server` (axum binary + admin listener), `z
 (`serve`/`doctor`/`migrate-store`). Goals: single binary, correct streaming, first-class diagnostics,
 content-addressed store with dedupe, multimodal capability registry, control panel, debug vault.
 Parity was proven with a golden corpus recorded from the Python bridge (99/99 duel checks) plus
-143 Rust tests before the tunnel was repointed; the Python process remains as a rollback path.
+152 Rust tests; the Python 2.13 bridge remains as the rollback path.
 
 ### 3.4 Mapping framework — [partial]
 - `tools/probe/extract_bundle.py` maps the public JanitorAI bundle: real class families, stable

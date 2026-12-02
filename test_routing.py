@@ -110,11 +110,11 @@ for model in ("mimo-v2.6-flash", "MiMo-V2.6-Pro", "deepseek-v4.1-flash",
     d = preview("/v1/chat/completions", model)
     check("default /v1 + %r -> opencode/default" % model,
           d["slot"] == "opencode" and d["reason"] == "default", d)
-    check("  ... with a model-prefix warning", bool(d["warnings"]), d["warnings"])
+    check("  ... no model-prefix warning", d["warnings"] == [], d["warnings"])
 
 d = preview("/v1/chat/completions", "mimo-v2.6-flash")
-check("warning names the matching slot", any("xiaomi" in w for w in d["warnings"]),
-      d["warnings"])
+check("model prefix is still reported for diagnostics",
+      (d.get("model_prefix_match") or {}).get("slot") == "xiaomi", d)
 
 # 2. explicit paths still win
 print("2) explicit path slots still route")
@@ -271,6 +271,87 @@ check("capabilities version", caps["v"] == m.VERSION, caps.get("v"))
 check("images advertised", caps["features"]["images"] is True, caps["features"])
 check("model routing advertised off", caps["features"]["model_routing"] is False)
 check("route preview advertised", caps["features"]["route_preview"] is True)
+slots = {s["name"]: s for s in caps.get("slots", [])}
+check("capabilities advertise the full slot table",
+      {"opencode", "hemmingway", "deepseek", "xiaomi", "subq", "inferx"} <= set(slots),
+      list(slots))
+check("slot table names path aliases", slots["deepseek"]["paths"] == ["/deepseek", "/ds"],
+      slots["deepseek"])
+check("subq/inferx advertise their compat profile",
+      slots["subq"].get("compat") == "subq" and slots["inferx"].get("compat") == "inferx",
+      (slots["subq"].get("compat"), slots["inferx"].get("compat")))
+
+# 13. new provider routing + quirk profiles
+print("13) SubQ + InferX slots and compat shims")
+for path, slot in (("/subq/v1", "subq"), ("/sq/v1", "subq"),
+                   ("/inferx/v1", "inferx"), ("/ix/v1", "inferx")):
+    d = preview(path, "x")
+    check("%s -> %s" % (path, slot), d["slot"] == slot, d)
+check("subq model prefix lists only subq",
+      m._model_prefix_hit("subq-savant-1.4")[0] == "subq",
+      m._model_prefix_hit("subq-savant-1.4"))
+check("inferx takes no model prefixes (avoids deepseek/qwen collisions)",
+      m.UPSTREAMS["inferx"]["model_prefixes"] == (),
+      m.UPSTREAMS["inferx"]["model_prefixes"])
+
+subq_raw = json.dumps({
+    "model": "subq-savant-1.4", "temperature": 0.2, "logprobs": True,
+    "top_logprobs": 3, "logit_bias": {"1": 1}, "web_search_options": {},
+    "functions": [], "function_call": "auto", "audio": {},
+    "modalities": ["text", "audio"], "max_completion_tokens": 0,
+    "reasoning_effort": "none",
+    "messages": [{"role": "user", "content": [
+        {"type": "text", "text": "hi"},
+        {"type": "image_url", "image_url": {"url": "https://x/a.png"}},
+        {"type": "image_url", "image_url": {"url": "data:image/png;base64,AA"}},
+        {"type": "input_audio", "input_audio": {"data": "AA", "format": "wav"}},
+        {"type": "file", "file": {"file_data": "data:application/pdf;base64,JV"}},
+        {"type": "file", "file": {"file_data": "data:text/plain;base64,aGk="}},
+    ]}],
+}).encode()
+out, notes = m.adapt_body_for_slot("subq", subq_raw)
+v = json.loads(out)
+parts = v["messages"][0]["content"]
+check("subq forces temperature 1", v["temperature"] == 1, v.get("temperature"))
+check("subq drops restricted params",
+      not any(k in v for k in ("logprobs", "top_logprobs", "logit_bias",
+                               "web_search_options", "functions",
+                               "function_call", "audio", "modalities")),
+      sorted(v))
+check("subq moves max_completion_tokens and floors at 1", v.get("max_tokens") == 1,
+      v.get("max_tokens"))
+check("subq maps reasoning none -> low", v.get("reasoning_effort") == "low",
+      v.get("reasoning_effort"))
+check("subq keeps inline image, drops remote/audio/non-pdf",
+      parts[1]["type"] == "text" and parts[2]["type"] == "image_url"
+      and parts[3]["type"] == "text" and parts[4]["type"] == "file"
+      and parts[5]["type"] == "text", [p.get("type") for p in parts])
+check("subq notes explain the rewrite", len(notes) >= 5, notes)
+
+inferx_raw = json.dumps({
+    "model": "deepseek-v4-flash", "reasoning_effort": "high",
+    "max_completion_tokens": 128,
+    "messages": [{"role": "developer", "content": "be nice"},
+                 {"role": "user", "content": "hi"}],
+}).encode()
+out, notes = m.adapt_body_for_slot("inferx", inferx_raw)
+v = json.loads(out)
+check("inferx downgrades developer -> system", v["messages"][0]["role"] == "system",
+      v["messages"][0])
+check("inferx uses max_tokens", v.get("max_tokens") == 128
+      and "max_completion_tokens" not in v, v)
+check("inferx maps thinking to chat_template_kwargs",
+      v["chat_template_kwargs"]["thinking"]["enabled"] is True, v)
+check("inferx drops reasoning_effort", "reasoning_effort" not in v, v)
+
+glm_raw = json.dumps({"model": "glm-52", "reasoning_effort": "none",
+                      "messages": [{"role": "user", "content": "hi"}]}).encode()
+out, _ = m.adapt_body_for_slot("inferx", glm_raw)
+check("inferx maps reasoning none -> thinking disabled",
+      json.loads(out)["chat_template_kwargs"]["thinking"]["enabled"] is False,
+      json.loads(out))
+out, notes = m.adapt_body_for_slot("opencode", subq_raw)
+check("other slots are untouched", out == subq_raw and notes == [], notes)
 
 print()
 if _fail:

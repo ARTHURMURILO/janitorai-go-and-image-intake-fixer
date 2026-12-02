@@ -83,9 +83,14 @@ Opened from app/profile menu → Settings → API settings. The edit form (real 
 ```
 
 This is where the owner's **route harness** lives: a small card mounted inside the Proxy URL group
-(below `#proxy-url`) that previews where the bridge would route that URL + model (`POST
-/route/preview`) and, on explicit click, sends one tiny test chat through the bridge with the key
-currently in `#proxy-key` (never stored, never logged). See `PLAN.md` and the userscript design.
+(below `#proxy-url`). It shows the slot + reason for the current proxy URL, has an **editable
+"Proxy URL path"** field prefilled from that URL with `<datalist>` presets generated from the
+bridge's slot table (`/capabilities.slots` -> `/v1`, `/deepseek/v1`, `/xiaomi/v1`, `/subq/v1`,
+`/inferx/v1`, ...), and previews the hypothetical path through `POST /route/preview` without saving
+anything in JanitorAI. A reset link restores the live path. "Test through bridge" sends one tiny
+chat request to the selected path with the key currently in `#proxy-key` (never stored, never
+logged), which is how a preset/key mismatch (401) is diagnosed in one click. See `PLAN.md` and the
+userscript design.
 
 ## Design tokens
 

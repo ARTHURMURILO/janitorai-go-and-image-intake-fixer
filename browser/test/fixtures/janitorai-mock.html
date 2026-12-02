@@ -273,6 +273,13 @@ div[data-chat-header]{height:56px;flex:0 0 56px;display:flex;align-items:center;
         ta.dispatchEvent(new Event('input', { bubbles: true }));
       }, 300);
     }
+    if (state === 'doc') {
+      setTimeout(() => {
+        if (!window.JanitorZen) return;
+        const f = new File(['# Session notes\n\n- the harbor scene needs a lighthouse\n- keep the prose in second person\n- reference: chapter 12, lines 3-9'], 'session-notes.md', { type: 'text/markdown' });
+        window.JanitorZen.attachFiles([f]);
+      }, 700);
+    }
   });
 })();
 </script>
@@ -283,10 +290,14 @@ div[data-chat-header]{height:56px;flex:0 0 56px;display:flex;align-items:center;
   }
   if (location.hostname === '127.0.0.1' && !location.search.includes('fresh=1')) {
     try {
+      // visual fixture: the bridge lives at this origin, so the proxy URL can
+      // look realistic (/v1) and the route harness host-match works.
+      const proxyUrl = document.getElementById('proxy-url');
+      if (proxyUrl) proxyUrl.value = location.origin + '/v1';
       if (!localStorage.getItem('zen.settings.v2')) {
         localStorage.setItem('zen.settings.v2', JSON.stringify({
           schema: 2, debug: false,
-          bridge: { base: location.origin + '/mock-bridge', manual: true, pinned: true, source: 'manual' },
+          bridge: { base: location.origin, manual: true, pinned: true, source: 'manual' },
           auth: { token: '', storeOpen: true },
           ui: { placement: 'auto', previews: true },
           kinds: { image: true, audio: true, file: true },

@@ -175,6 +175,13 @@ async fn healthz_and_capabilities_shapes() {
     assert_eq!(caps["features"]["route_preview"], true);
     assert_eq!(caps["limits"]["max_images"], 4);
     assert_eq!(caps["store"]["open"], true);
+    let slots = caps["slots"].as_array().expect("capabilities slots array");
+    let opencode = slots
+        .iter()
+        .find(|s| s["name"] == "opencode")
+        .expect("opencode slot advertised");
+    assert_eq!(opencode["label"], "OpenCode Go");
+    assert_eq!(opencode["paths"][0], "/zen/go");
 
     let (status, _, body) = call(router.clone(), Method::GET, "/", &[], Body::empty()).await;
     assert_eq!(status, StatusCode::OK);
@@ -214,7 +221,10 @@ async fn route_preview_is_public_and_explains_the_401_fix() {
     assert_eq!(preview["reason"], "default");
     assert_eq!(preview["upstream_suffix"], "/chat/completions");
     assert_eq!(preview["model_prefix_match"]["slot"], "xiaomi");
-    assert!(!preview["warnings"].as_array().unwrap().is_empty());
+    assert!(
+        preview["warnings"].as_array().unwrap().is_empty(),
+        "disabled model routing must not warn; the route line is enough"
+    );
     let text = body_text(&body);
     assert!(
         !text.contains("sk-testkey-123456"),
@@ -277,6 +287,74 @@ async fn proxy_buffered_passthrough_and_diagnostics_headers() {
     );
     // ... and did NOT see bridge-internal/privacy headers.
     assert!(requests[0].0.get("x-forwarded-for").is_none());
+}
+
+#[tokio::test]
+async fn subq_and_inferx_compat_shims_rewrite_the_upstream_body() {
+    let captured = Captured::new();
+    let addr = spawn_upstream(upstream_body_router(
+        captured.clone(),
+        StatusCode::OK,
+        "application/json",
+        r#"{"choices":[]}"#,
+    ))
+    .await;
+    let (cfg, _dir) = test_config(&[
+        ("SUBQ_URL", &format!("http://{}/v1", addr)),
+        ("INFERX_URL", &format!("http://{}/v1", addr)),
+    ]);
+    let router = public_router(state_with(cfg, Arc::new(MockFetcher::failing())));
+
+    let (status, headers, _) = call(
+        router.clone(),
+        Method::POST,
+        "/subq/v1/chat/completions",
+        &[
+            ("authorization", "Bearer sk-subq-key"),
+            ("content-type", "application/json"),
+        ],
+        r#"{"model":"subq-savant-1.4","temperature":0.3,"logprobs":true,
+            "top_logprobs":4,"max_completion_tokens":0,"reasoning_effort":"none",
+            "messages":[{"role":"user","content":"hi"}]}"#,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers.get("x-zen-slot").unwrap(), "subq");
+    let compat = headers.get("x-zen-compat").unwrap().to_str().unwrap();
+    assert!(compat.contains("subq:temperature=1"), "{compat}");
+
+    // InferX/vLLM: developer role + thinking control + max_tokens field.
+    let (status, _, _) = call(
+        router,
+        Method::POST,
+        "/inferx/v1/chat/completions",
+        &[
+            ("authorization", "Bearer sk-inferx-key"),
+            ("content-type", "application/json"),
+        ],
+        r#"{"model":"deepseek-v4-flash","reasoning_effort":"high",
+            "max_completion_tokens":64,
+            "messages":[{"role":"developer","content":"be nice"}]}"#,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let requests = captured.requests.lock().unwrap();
+    assert_eq!(requests.len(), 2);
+
+    let subq: serde_json::Value = serde_json::from_slice(&requests[0].1).unwrap();
+    assert_eq!(subq["temperature"], 1);
+    assert!(subq.get("logprobs").is_none());
+    assert!(subq.get("top_logprobs").is_none());
+    assert_eq!(subq["max_tokens"], 1);
+    assert_eq!(subq["reasoning_effort"], "low");
+
+    let inferx: serde_json::Value = serde_json::from_slice(&requests[1].1).unwrap();
+    assert_eq!(inferx["messages"][0]["role"], "system");
+    assert_eq!(inferx["max_tokens"], 64);
+    assert!(inferx.get("max_completion_tokens").is_none());
+    assert!(inferx.get("reasoning_effort").is_none());
+    assert_eq!(inferx["chat_template_kwargs"]["thinking"]["enabled"], true);
 }
 
 #[tokio::test]

@@ -26,6 +26,8 @@ All values are read from the process environment at startup (no config file in v
 | `HEMMINGWAY_URL` | `https://hemmingway.io/v1` | hemmingway slot base |
 | `DEEPSEEK_URL` | `https://api.deepseek.com/v1` | deepseek slot base |
 | `XIAOMI_URL` | `https://api.xiaomimimo.com/v1` | xiaomi slot base |
+| `SUBQ_URL` | `https://api.subq.ai/v1` | subq slot base |
+| `INFERX_URL` | `https://model.inferx.net/endpoints/v1` | inferx slot base (tenant-scoped in the InferX Console) |
 | `CUSTOM1_URL`, `CUSTOM2_URL` | unset | extra slots; absent unless set |
 | `PROXY_USER_AGENT` | `janitorai-bridge/3.0.0` | UA tag/token presented upstream |
 | `SESSION_FILE` | `~/.zen-proxy-default-session` | persisted default OpenCode session id |
@@ -117,6 +119,12 @@ Flask's HTML 405); catch-all paths accept GET/POST/PUT/DELETE/PATCH and auto-HEA
   "features": {"images": true, "audio": false, "files": false, "video": false,
                "model_routing": false, "error_enrich": true,
                "diagnostics": true, "route_preview": true},
+  "slots": [{"name": "opencode", "label": "OpenCode Go",
+             "paths": ["/zen/go", "/zen"], "model_prefixes": [], "compat": null},
+            {"name": "subq", "label": "SubQ",
+             "paths": ["/subq", "/sq"], "model_prefixes": ["subq"], "compat": "subq"},
+            {"name": "inferx", "label": "InferX",
+             "paths": ["/inferx", "/ix"], "model_prefixes": [], "compat": "inferx"}],
   "limits": {"max_images": 4, "max_dim": 1568, "max_image_bytes": 12582912,
              "last_n": 0, "max_audio": 1, "max_files": 2},
   "store": {"open": true}
@@ -137,12 +145,15 @@ Response:
   "key_fp": "7d9fe7e6",
   "model_routing": false,
   "model_prefix_match": {"slot": "xiaomi", "prefix": "mimo"},
-  "warnings": ["model \"MiMo-V2.6-Flash\" matches the \"xiaomi\" slot's model prefix \"mimo\", but model-name routing is disabled; ..."]
+  "warnings": []
 }
 ```
 
 `slot`, `upstream_suffix`, `reason` are `null` when no route matches (`ok:false`). The response never
-contains the key, only the 8-hex fingerprint.
+contains the key, only the 8-hex fingerprint. When model-name routing is disabled (the default) no
+warning is emitted: the `slot`/`reason` pair already says where the request goes, and
+`model_prefix_match` stays available for diagnostics. `warnings` is reserved for real risks (opt-in
+self-routing, non-bearer authorization, unroutable paths).
 
 ---
 
@@ -173,8 +184,9 @@ contains the key, only the 8-hex fingerprint.
 Resolution order (first match wins, `reason` is the diagnostic string):
 
 1. **Path prefix** — slot aliases: opencode `/zen/go`, `/zen`; hemmingway `/hemmingway`, `/hw`;
-   deepseek `/deepseek`, `/ds`; xiaomi `/xiaomi`, `/mimo`; custom1 `/custom1`, `/c1`; custom2
-   `/custom2`, `/c2` (custom slots only when their env URL is set). Reason `path:<alias>`.
+   deepseek `/deepseek`, `/ds`; xiaomi `/xiaomi`, `/mimo`; subq `/subq`, `/sq`; inferx
+   `/inferx`, `/ix`; custom1 `/custom1`, `/c1`; custom2 `/custom2`, `/c2` (custom slots only when
+   their env URL is set). Reason `path:<alias>`.
 2. **Header** — `X-Upstream` or `X-Zen-Upstream` naming a configured slot. Reason `header:x-upstream`.
 3. **Key prefix** — `Authorization: Bearer hemmingway_live_…` selects hemmingway. Reason
    `key-prefix:<prefix>`.
@@ -204,6 +216,24 @@ read body (<= max_body_bytes) → generate req_id → parse body facts (model/st
 → image intake ONLY NOW (routing succeeded; forward target validated)
 → build upstream headers → send (stream or buffered) → passthrough + diagnostics
 ```
+
+### 5.2b Provider quirk profiles (`compat`)
+
+Slots may carry a `compat` profile (advertised in `/capabilities.slots[].compat`) that rewrites a
+chat-completions JSON body just before forwarding. The rewrite is deterministic, logged as
+`compat_notes` in the diagnostics ring, and summarised in the `X-Zen-Compat` response header.
+
+- **`subq`** (SubQ Savant): temperature is fixed at `1` (anything else is rejected); drops
+  `logprobs`, `top_logprobs`, `logit_bias`, `web_search_options`, `audio`, `modalities`,
+  legacy `functions`/`function_call`; moves `max_completion_tokens` → `max_tokens`; floors
+  `max_tokens` at 1; maps `reasoning_effort: "none"` → `"low"` (reasoning cannot be disabled);
+  rejects remote image URLs (inline `data:` only) and audio/non-PDF file parts, which are replaced
+  with a short text placeholder so one unsupported part cannot fail the whole chat.
+- **`inferx`** (vLLM-backed OpenAI-compatible endpoints): `developer` → `system` role;
+  `max_completion_tokens` → `max_tokens`; removes `reasoning_effort`/`reasoning`/`thinking` and maps
+  them to `chat_template_kwargs.thinking.enabled` for `deepseek*`/`glm*` models.
+
+Other slots (opencode, hemmingway, deepseek, xiaomi, custom) are passed through untouched.
 
 ### 5.3 Forwarded headers (whitelist)
 
@@ -330,7 +360,9 @@ Rules:
 
 `X-Zen-Request-Id`, `X-Zen-Slot`, `X-Zen-Route-Reason`, `X-Zen-Key-Fp`, `X-Zen-Upstream-Status`
 (`X-Zen-Key-Fp: none` when no `Authorization`), plus `X-Zen-Intake-Skipped` when intake skipped
-media (`audio=1(disabled), file=1(unsupported-type)`). CORS `Access-Control-Expose-Headers` includes these.
+media (`audio=1(disabled), file=1(unsupported-type)`) and `X-Zen-Compat` when a provider quirk
+profile rewrote the request body (e.g. `subq:temperature=1, subq:dropped-logprobs`). CORS
+`Access-Control-Expose-Headers` includes these.
 Key fingerprint = first 8 hex of `sha256(bearer token)`, never the key.
 
 ### 7.2 Ring buffer + endpoints (owner-only)
@@ -473,14 +505,15 @@ it, non-loopback peers are refused. The UI reads `?token=` once and keeps it in 
 
 ## 12. Test harnesses
 
-- `cargo test --workspace` — 143 tests: 116 `zen-core` unit tests (routing precedence/reasons,
-  `strip_api_prefix`, the model-routing-off 401 regression, preview warnings, key fingerprints,
-  enrichment text, header whitelist/UA/session, intake extraction/dedupe/caps + media parts and
-  skip reasons, SSRF classification, store dedupe/eviction, doctor checks, proxy engine) and 27
-  `zen-server` integration tests (healthz/capabilities/preview, buffered + SSE proxy against mock
-  upstreams, CORS preflight, 404 shape, upload JSON/multipart round-trip, owner-gate 404,
-  intake-after-routing with an injected fetcher, MissingSessionID retry, media flags/skips, store
-  dedupe, admin panel + JSON API + CSRF/token gates).
+- `cargo test --workspace` — 152 tests: 124 `zen-core` unit tests (routing precedence/reasons,
+  `strip_api_prefix`, the model-routing-off 401 regression, preview model-prefix reporting, key
+  fingerprints, enrichment text, header whitelist/UA/session, intake extraction/dedupe/caps + media
+  parts and skip reasons, SubQ/InferX compat rewrites, SSRF classification, store dedupe/eviction,
+  doctor checks, proxy engine) and 28 `zen-server` integration tests (healthz/capabilities/preview,
+  buffered + SSE proxy against mock upstreams, compat rewrites reaching the upstream body, CORS
+  preflight, 404 shape, upload JSON/multipart round-trip, owner-gate 404, intake-after-routing with
+  an injected fetcher, MissingSessionID retry, media flags/skips, store dedupe, admin panel + JSON
+  API + CSRF/token gates).
 - `tools/record_corpus.py` — hermetic golden-corpus recorder for the legacy Python bridge (Flask
   `test_client`, scripted fake upstream, no network). Writes `tests/corpus/bridge-v2.10.json`.
 - `tests/duel/run_duel.py` — starts the Rust `zen` binary and a loopback scripted mock upstream,

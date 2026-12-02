@@ -107,28 +107,13 @@ pub fn preview_route(cfg: &Config, input: &PreviewInput) -> Value {
     let key_fp = key_fingerprint(&input.auth);
     let model_match = model_prefix_hit(cfg, &model);
 
+    // When model-name routing is off, the slot/reason above already says where
+    // the request goes; `model_prefix_match` stays in the JSON for diagnostics.
+    // Only the opt-in mode gets a warning, because a key/provider mismatch is
+    // then a real 401 risk.
     let mut warnings: Vec<String> = Vec::new();
     if let Some((mslot, mprefix)) = &model_match {
         let selected = slot.as_ref().map(|d| d.slot.as_str()).unwrap_or("");
-        if !cfg.model_routing && selected != mslot {
-            let paths = cfg
-                .slot(mslot)
-                .map(|s| s.paths.first().cloned().unwrap_or_default())
-                .unwrap_or_default();
-            warnings.push(format!(
-                "model '{}' matches the '{}' slot's model prefix '{}', but model-name routing is disabled; this request goes to '{}'. Use an explicit path like {}/v1 if you meant '{}'.",
-                model,
-                mslot,
-                mprefix,
-                if selected.is_empty() {
-                    cfg.default_provider.as_str()
-                } else {
-                    selected
-                },
-                paths,
-                mslot
-            ));
-        }
         if cfg.model_routing && selected == mslot {
             warnings.push(format!(
                 "model-name self-routing is ON and selected '{}' because the model starts with '{}'. A key for a different provider will 401 here.",
@@ -196,21 +181,14 @@ mod tests {
     }
 
     #[test]
-    fn preview_warns_on_model_prefix_when_routing_disabled() {
+    fn preview_reports_model_prefix_without_warning_when_routing_disabled() {
         let out = preview(json!({"path": "/v1/chat/completions",
                                  "model": "MiMo-V2.6-Flash"}));
         assert_eq!(out["slot"], "opencode");
-        let warnings = out["warnings"].as_array().unwrap();
-        assert!(!warnings.is_empty());
-        let joined = warnings
-            .iter()
-            .map(|w| w.as_str().unwrap_or_default())
-            .collect::<Vec<_>>()
-            .join(" | ");
-        assert!(joined.contains("xiaomi"), "{joined}");
+        assert_eq!(out["model_routing"], false);
         assert!(
-            joined.contains("model-name routing is disabled"),
-            "{joined}"
+            out["warnings"].as_array().unwrap().is_empty(),
+            "the disabled-routing model warning is deliberately not emitted"
         );
         assert_eq!(
             out["model_prefix_match"],

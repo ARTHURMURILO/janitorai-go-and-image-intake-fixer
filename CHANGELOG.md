@@ -1,5 +1,31 @@
 # Changelog
 
+## Zen 3.0.2 + JanitorKit 2.0.1 — 2026-12-02
+
+- **Route harness is editable.** The model-editor card now has a "Proxy URL path" field prefilled
+  from the configured URL, with presets built from the bridge slot table (`/v1`, `/deepseek/v1`,
+  `/xiaomi/v1`, `/subq/v1`, `/inferx/v1`, aliases, customs), a reset link, and previews that never
+  touch the saved proxy config. "Test through bridge" follows the edited path so a preset/key
+  mismatch is one click away.
+- **Removed the noisy model-prefix warning** from route previews (Rust + Python). The
+  `slot`/`reason` line already answers "where does this go"; `model_prefix_match` remains in the
+  JSON for diagnostics and the warning box wraps instead of clipping when a real warning exists.
+- **Text-document attachments.** `.txt`, `.md`, `.markdown`, `.csv`, `.json`, YAML/XML, logs, config
+  and source-code files are read locally in the browser and inserted into the composer as a clear,
+  delimited `[[Attached document: name]] / <<<BEGIN DOCUMENT>>> ... <<<END DOCUMENT>>>` block. No
+  bridge upload needed, works on vanilla JanitorAI, removable via its attachment chip. Caps:
+  1 MiB / 120k characters per file.
+- **New provider slots: SubQ and InferX**, with investigated quirk handling:
+  - SubQ (`/subq/v1`, `SUBQ_URL`, `https://api.subq.ai/v1`): forces temperature `1`, drops
+    `logprobs`/`logit_bias`/legacy `functions`/`audio`/`modalities`/`web_search_options`, moves
+    `max_completion_tokens` -> `max_tokens`, maps reasoning `none` -> `low`, keeps only inline image
+    data URLs and PDF file parts (unsupported parts become text placeholders, never a 400).
+  - InferX (`/inferx/v1`, `INFERX_URL`, `https://model.inferx.net/endpoints/v1`): vLLM-backed;
+    downgrades `developer` -> `system`, sends `max_tokens`, maps thinking requests to
+    `chat_template_kwargs.thinking.enabled` for DeepSeek/GLM.
+  - Both advertise `compat` in `/capabilities.slots`, report rewrites in `X-Zen-Compat` +
+    diagnostics, and are covered by Rust unit/integration and Python tests.
+
 ## Zen 3.0.1 + JanitorKit 2.0.0 review fixes — 2026-12-02
 
 From the independent review (`docs/reviews/2026-12-02-review.md`):

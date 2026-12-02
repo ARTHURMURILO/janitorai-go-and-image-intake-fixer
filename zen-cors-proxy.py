@@ -50,7 +50,7 @@ from datetime import datetime, timezone
 import requests
 from flask import Flask, Response, request as flask_req
 
-VERSION = "2.12"
+VERSION = "2.13"
 PORT = int(os.environ.get("PORT", sys.argv[1] if len(sys.argv) > 1 else 8081))
 PROXY_UA = os.environ.get("PROXY_USER_AGENT", "janitorai-bridge/" + VERSION)
 SESSION_FILE = os.environ.get(
@@ -115,6 +115,7 @@ UPSTREAMS = {
         # Only OpenCode Zen wants x-opencode-session; an overridden base
         # (mimo, anything else) points at a different API that does not.
         "session_header": "opencode" in _OPencode_URL,
+        "compat": None,
     },
     "hemmingway": {
         "base": _slot_base("HEMMINGWAY_URL", "https://hemmingway.io/v1"),
@@ -124,6 +125,7 @@ UPSTREAMS = {
         "paths": ("/hemmingway", "/hw"),
         "model_prefixes": ("hemmingway",),
         "session_header": False,
+        "compat": None,
     },
     "deepseek": {
         "base": _slot_base("DEEPSEEK_URL", "https://api.deepseek.com/v1"),
@@ -133,6 +135,7 @@ UPSTREAMS = {
         "paths": ("/deepseek", "/ds"),
         "model_prefixes": ("deepseek",),
         "session_header": False,
+        "compat": None,
     },
     "xiaomi": {
         "base": _slot_base("XIAOMI_URL", "https://api.xiaomimimo.com/v1"),
@@ -142,6 +145,34 @@ UPSTREAMS = {
         "paths": ("/xiaomi", "/mimo"),
         "model_prefixes": ("mimo", "xiaomi"),
         "session_header": False,
+        "compat": None,
+    },
+    "subq": {
+        "base": _slot_base("SUBQ_URL", "https://api.subq.ai/v1"),
+        "label": "SubQ",
+        "ua_tag": PROXY_UA,
+        "key_prefix": None,
+        "paths": ("/subq", "/sq"),
+        "model_prefixes": ("subq",),
+        "session_header": False,
+        # Quirks: temperature fixed at 1, restricted params rejected, inline
+        # images only, no audio, PDF-only file parts, reasoning can't be off.
+        "compat": "subq",
+    },
+    "inferx": {
+        # Tenant-scoped in the InferX console; set INFERX_URL if the public
+        # shared-endpoint URL is not yours.
+        "base": _slot_base("INFERX_URL",
+                           "https://model.inferx.net/endpoints/v1"),
+        "label": "InferX",
+        "ua_tag": PROXY_UA,
+        "key_prefix": None,
+        "paths": ("/inferx", "/ix"),
+        "model_prefixes": (),
+        "session_header": False,
+        # vLLM quirks: no developer role, max_tokens, thinking via
+        # chat_template_kwargs.thinking.enabled (DeepSeek/GLM).
+        "compat": "inferx",
     },
 }
 
@@ -161,6 +192,7 @@ for _k, _env, _label, _short in (
             "paths": ("/" + _k, _short),
             "model_prefixes": (),
             "session_header": False,
+            "compat": None,
         }
 DEFAULT_PROVIDER = "opencode"
 
@@ -969,6 +1001,138 @@ def maybe_transform_body(body_bytes, path):
     return json.dumps(parsed, ensure_ascii=False).encode("utf-8"), n + n_media
 
 
+# ---------------------------------------------------------------------------
+# Provider quirk profiles (SubQ, InferX/vLLM)
+# ---------------------------------------------------------------------------
+def _compat_text_part(text):
+    return {"type": "text", "text": text}
+
+
+def _compat_subq(payload, notes):
+    """SubQ Savant: temperature fixed at 1, restricted params rejected,
+    inline images only, no audio, PDF-only file parts, reasoning can't be off."""
+    temp = payload.get("temperature")
+    if temp is not None and temp != 1:
+        payload["temperature"] = 1
+        notes.append("subq:temperature=1")
+    for key in ("logprobs", "top_logprobs", "logit_bias", "web_search_options",
+                "functions", "function_call", "audio", "modalities"):
+        if key in payload:
+            payload.pop(key, None)
+            notes.append("subq:dropped-%s" % key)
+    if "max_completion_tokens" in payload:
+        moved = payload.pop("max_completion_tokens")
+        if "max_tokens" not in payload:
+            payload["max_tokens"] = moved
+        notes.append("subq:max_completion_tokens->max_tokens")
+    mt = payload.get("max_tokens")
+    if isinstance(mt, int) and mt < 1:
+        payload["max_tokens"] = 1
+        notes.append("subq:max_tokens-min-1")
+    effort = payload.get("reasoning_effort")
+    if isinstance(effort, str) and effort.lower() in ("none", "off", "disabled"):
+        payload["reasoning_effort"] = "low"
+        notes.append("subq:reasoning-none->low")
+    reasoning = payload.get("reasoning")
+    if isinstance(reasoning, dict):
+        disabled = (reasoning.get("enabled") is False
+                    or str(reasoning.get("effort", "")).lower() == "none")
+        if disabled:
+            payload.pop("reasoning", None)
+            notes.append("subq:dropped-disabled-reasoning-object")
+
+    for msg in payload.get("messages") or []:
+        content = msg.get("content") if isinstance(msg, dict) else None
+        if not isinstance(content, list):
+            continue
+        for i, part in enumerate(content):
+            if not isinstance(part, dict):
+                continue
+            kind = part.get("type")
+            replacement = None
+            if kind == "image_url":
+                url = ((part.get("image_url") or {}).get("url") or "")
+                if not str(url).lower().startswith("data:"):
+                    replacement = ("[image omitted: SubQ chat accepts inline "
+                                   "image data only]", "subq:dropped-remote-image")
+            elif kind == "input_audio":
+                replacement = ("[audio omitted: SubQ chat does not accept audio "
+                               "input]", "subq:dropped-audio")
+            elif kind == "file":
+                f = part.get("file") or {}
+                has_id = bool(f.get("file_id"))
+                data = str(f.get("file_data") or "")
+                if not has_id and not data.lower().startswith("data:application/pdf"):
+                    replacement = ("[file omitted: SubQ chat accepts PDF file "
+                                   "parts only]", "subq:dropped-non-pdf-file")
+            if replacement:
+                content[i] = _compat_text_part(replacement[0])
+                notes.append(replacement[1])
+
+
+def _compat_inferx(payload, notes):
+    """InferX (vLLM): no developer role, max_tokens field, and DeepSeek/GLM
+    thinking via chat_template_kwargs.thinking.enabled (not reasoning_effort)."""
+    for msg in payload.get("messages") or []:
+        if isinstance(msg, dict) and str(msg.get("role", "")).lower() == "developer":
+            msg["role"] = "system"
+            notes.append("inferx:developer->system")
+    if "max_completion_tokens" in payload:
+        moved = payload.pop("max_completion_tokens")
+        if "max_tokens" not in payload:
+            payload["max_tokens"] = moved
+        notes.append("inferx:max_completion_tokens->max_tokens")
+
+    model = str(payload.get("model") or "").lower()
+    thinking = None
+    if "thinking" in payload:
+        raw = payload.pop("thinking")
+        if isinstance(raw, bool):
+            thinking = raw
+        elif isinstance(raw, dict) and isinstance(raw.get("enabled"), bool):
+            thinking = raw["enabled"]
+        notes.append("inferx:dropped-thinking-field")
+    if "reasoning_effort" in payload:
+        raw = payload.pop("reasoning_effort")
+        if thinking is None and isinstance(raw, str):
+            thinking = raw.lower() not in ("none", "off", "disabled", "minimal")
+        notes.append("inferx:dropped-reasoning_effort")
+    if "reasoning" in payload:
+        raw = payload.pop("reasoning")
+        if thinking is None and isinstance(raw, dict) and isinstance(raw.get("enabled"), bool):
+            thinking = raw["enabled"]
+        notes.append("inferx:dropped-reasoning-object")
+    if thinking is not None and (model.startswith("deepseek") or model.startswith("glm")):
+        kwargs = payload.setdefault("chat_template_kwargs", {})
+        if isinstance(kwargs, dict):
+            t = kwargs.setdefault("thinking", {})
+            if isinstance(t, dict):
+                t["enabled"] = bool(thinking)
+                notes.append("inferx:thinking.enabled=%s" % str(bool(thinking)).lower())
+
+
+def adapt_body_for_slot(provider_key, body_bytes):
+    """Apply the slot's provider-quirk profile. Returns (body, notes)."""
+    cfg = UPSTREAMS.get(provider_key) or {}
+    profile = cfg.get("compat")
+    if not profile or not body_bytes:
+        return body_bytes, []
+    try:
+        payload = json.loads(body_bytes)
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return body_bytes, []
+    if not isinstance(payload, dict):
+        return body_bytes, []
+    notes = []
+    if profile == "subq":
+        _compat_subq(payload, notes)
+    elif profile == "inferx":
+        _compat_inferx(payload, notes)
+    if not notes:
+        return body_bytes, []
+    return json.dumps(payload, ensure_ascii=False).encode("utf-8"), notes
+
+
 def get_default_session():
     """Single persistent UUID used when we have nothing better (no auth, no client session)."""
     try:
@@ -1157,7 +1321,7 @@ def cors_headers():
         # page's own fetch response (request id, slot, reason, upstream status).
         "Access-Control-Expose-Headers": (
             "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, "
-            "X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake"),
+            "X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake, X-Zen-Intake-Skipped, X-Zen-Compat"),
         "Access-Control-Max-Age": "86400",
     }
 
@@ -1606,13 +1770,9 @@ def preview_route(path, method, body_bytes, auth_value="", incoming_headers=None
     keyfp = key_fingerprint(auth_value)
     mslot, mprefix = _model_prefix_hit(model)
     warnings = []
-    if mslot and not MODEL_ROUTING and slot != mslot:
-        warnings.append(
-            "model %r matches the %r slot's model prefix %r, but model-name "
-            "routing is disabled; this request goes to %r. Use an explicit "
-            "path like %s/v1 if you meant %r."
-            % (model, mslot, mprefix, slot or DEFAULT_PROVIDER,
-               UPSTREAMS[mslot]["paths"][0], mslot))
+    # When model-name routing is off, the slot/reason already says where the
+    # request goes; model_prefix_match stays in the JSON for diagnostics. Only
+    # the opt-in mode warns, because a key/provider mismatch is then a 401 risk.
     if mslot and MODEL_ROUTING and slot == mslot:
         warnings.append(
             "model-name self-routing is ON and selected %r because the model "
@@ -2037,6 +2197,17 @@ def img_get(name):
 # ---------------------------------------------------------------------------
 # 2.10 route preview + capabilities (public, cheap, no forwarding)
 # ---------------------------------------------------------------------------
+def _public_slots():
+    """Slot names/labels/path aliases for the route harness (no bases/keys)."""
+    return [{
+        "name": name,
+        "label": cfg.get("label") or name,
+        "paths": list(cfg.get("paths", ())),
+        "model_prefixes": list(cfg.get("model_prefixes", ())),
+        "compat": cfg.get("compat"),
+    } for name, cfg in UPSTREAMS.items()]
+
+
 @app.route("/capabilities", methods=["GET"])
 def capabilities():
     """Feature advertisement for the companion userscript / control panel."""
@@ -2053,6 +2224,7 @@ def capabilities():
             "diagnostics": True,
             "route_preview": True,
         },
+        "slots": _public_slots(),
         "limits": {
             "max_images": IMAGE_INTAKE_MAX_IMAGES,
             "max_dim": IMAGE_INTAKE_MAX_DIM,
@@ -2274,12 +2446,17 @@ def proxy_passthrough(path=""):
 
     # --- 2) Media intake, now that the destination is known.
     body, n_images = maybe_transform_body(body, flask_req.path)
+    if not neutral:
+        body, compat_notes = adapt_body_for_slot(provider_key, body)
+    else:
+        compat_notes = []
     entry.update({
         "slot": slot_label,
         "route_reason": reason,
         "upstream_url": url,
         "upstream_suffix": suffix,
         "intake_images": n_images,
+        "compat": compat_notes,
         "forward": bool(fwd_origin),
     })
 
@@ -2332,6 +2509,8 @@ def proxy_passthrough(path=""):
                                   up.status_code))
             h["Content-Type"] = up_ct
             h["X-Zen-Intake"] = str(n_images)
+            if compat_notes:
+                h["X-Zen-Compat"] = ", ".join(compat_notes)
 
             # 2.12: real chat traffic streams. An upstream 4xx error on a
             # streaming request is small JSON, so buffer it and enrich it —
@@ -2473,6 +2652,8 @@ def proxy_passthrough(path=""):
         h.update(_zen_headers(req_id, slot_label, reason, keyfp,
                               up.status_code))
         h["X-Zen-Intake"] = str(n_images)
+        if compat_notes:
+            h["X-Zen-Compat"] = ", ".join(compat_notes)
         if up.status_code >= 400:
             log.warning("req=%s <- %d %s (%db, %.1fs) hints=%s", req_id,
                         up.status_code, url, len(out), time.time() - t0,

@@ -170,7 +170,7 @@ pub fn cors_headers() -> HeaderMap {
     h.insert(
         HeaderName::from_static("access-control-expose-headers"),
         HeaderValue::from_static(
-            "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake, X-Zen-Intake-Skipped",
+            "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake, X-Zen-Intake-Skipped, X-Zen-Compat",
         ),
     );
     h.insert(
@@ -341,7 +341,10 @@ mod tests {
         );
         assert_eq!(
             out.headers.get("user-agent").unwrap().to_str().unwrap(),
-            "janitorai-bridge/3.0.1 (OpenCode-Go-Compatible)"
+            format!(
+                "janitorai-bridge/{} (OpenCode-Go-Compatible)",
+                crate::VERSION
+            )
         );
 
         let real_ua = "Mozilla/5.0 (X11; Linux x86_64) Gecko/20100101 Firefox/130.0";

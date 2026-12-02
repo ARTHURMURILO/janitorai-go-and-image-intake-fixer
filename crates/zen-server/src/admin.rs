@@ -156,6 +156,7 @@ fn slots_json(state: &AppState) -> Value {
             "key_prefix": slot.key_prefix,
             "model_prefixes": slot.model_prefixes,
             "session_header": slot.session_header,
+            "compat": slot.compat,
             "last": last,
         }));
     }

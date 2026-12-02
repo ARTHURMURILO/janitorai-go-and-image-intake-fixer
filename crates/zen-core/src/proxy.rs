@@ -135,6 +135,15 @@ fn add_intake_skip_header(headers: &mut HeaderMap, skipped: &[String]) {
     }
 }
 
+fn add_compat_header(headers: &mut HeaderMap, notes: &[String]) {
+    if notes.is_empty() {
+        return;
+    }
+    if let Ok(value) = HeaderValue::from_str(&notes.join(", ")) {
+        headers.insert(HeaderName::from_static("x-zen-compat"), value);
+    }
+}
+
 fn has_missing_session(body: &[u8]) -> bool {
     body.windows("MissingSessionID".len())
         .any(|w| w == b"MissingSessionID")
@@ -307,13 +316,20 @@ impl ProxyEngine {
         // --- 2) Image intake runs only after the destination is known.
         let intake =
             maybe_transform_body(&self.cfg, self.fetcher.as_ref(), &request.body, &path).await;
-        let body = intake.body.clone();
+        let slot_cfg = self
+            .cfg
+            .slot(&slot_name)
+            .cloned()
+            .unwrap_or_else(|| self.cfg.default_slot().clone());
+        // --- 2b) Provider quirk profile (SubQ/InferX) on the transformed body.
+        let (body, compat_notes) = crate::compat::adapt_body(&slot_cfg, &intake.body);
         entry.slot = Some(slot_name.clone());
         entry.route_reason = Some(reason.clone());
         entry.upstream_url = Some(upstream_url.clone());
         entry.upstream_suffix = Some(suffix.clone());
         entry.intake_images = intake.attached;
         entry.intake_skipped = intake.skipped_strings();
+        entry.compat_notes = compat_notes;
 
         let slot_cfg = self
             .cfg
@@ -553,6 +569,7 @@ impl ProxyEngine {
                 }
             }
             add_intake_skip_header(&mut headers, &entry.intake_skipped);
+            add_compat_header(&mut headers, &entry.compat_notes);
             tracing::info!(
                 "<- req={} {} {} (stream, {:.1}s)",
                 req_id,
@@ -651,6 +668,7 @@ impl ProxyEngine {
     ) -> ProxyResponse {
         let status_code = status.as_u16() as i64;
         let skipped = entry.intake_skipped.clone();
+        let compat = entry.compat_notes.clone();
         let mut content_type = content_type_of(upstream_headers);
         let mut body = raw;
 
@@ -749,6 +767,7 @@ impl ProxyEngine {
             }
         }
         add_intake_skip_header(&mut headers, &skipped);
+        add_compat_header(&mut headers, &compat);
         ProxyResponse {
             status,
             headers,
@@ -772,6 +791,7 @@ impl ProxyEngine {
     ) -> ProxyResponse {
         let status_code = status.as_u16() as i64;
         let skipped = entry.intake_skipped.clone();
+        let compat = entry.compat_notes.clone();
         let content_type = content_type_of(upstream_headers);
         let mut headers = cors_headers_no_max_age();
         for (name, value) in upstream_headers.iter() {
@@ -798,6 +818,7 @@ impl ProxyEngine {
             }
         }
         add_intake_skip_header(&mut headers, &skipped);
+        add_compat_header(&mut headers, &compat);
         entry.duration_ms = Some(started.elapsed().as_millis() as i64);
         entry.upstream_status = Some(status_code);
         entry.upstream_content_type = Some(content_type);
@@ -848,10 +869,12 @@ impl ProxyEngine {
             entry.upstream_body = Some(redact_text(&message, 512));
         }
         let skipped = entry.intake_skipped.clone();
+        let compat = entry.compat_notes.clone();
         self.diag.record(entry);
         let mut headers =
             self.json_headers(&req_id, &slot_name, &reason, &keyfp, Some(upstream_status));
         add_intake_skip_header(&mut headers, &skipped);
+        add_compat_header(&mut headers, &compat);
         self.json_response(
             http_status,
             json!({"error": {"message": payload_message, "type": "proxy_error"}}),

@@ -17,10 +17,10 @@
         "path": "/healthz"
       },
       "response": {
-        "body_b64": "eyJvayI6IHRydWUsICJ2IjogIjIuMTEifQ==",
+        "body_b64": "eyJvayI6IHRydWUsICJ2IjogIjIuMTMifQ==",
         "headers": {
           "access-control-allow-origin": "*",
-          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake, X-Zen-Intake-Skipped, X-Zen-Compat",
           "content-type": "application/json"
         },
         "status": 200
@@ -44,10 +44,10 @@
         "path": "/capabilities"
       },
       "response": {
-        "body_b64": "eyJvayI6IHRydWUsICJ2IjogIjIuMTEiLCAiZmVhdHVyZXMiOiB7ImltYWdlcyI6IHRydWUsICJhdWRpbyI6IGZhbHNlLCAiZmlsZXMiOiBmYWxzZSwgInZpZGVvIjogZmFsc2UsICJtb2RlbF9yb3V0aW5nIjogZmFsc2UsICJlcnJvcl9lbnJpY2giOiB0cnVlLCAiZGlhZ25vc3RpY3MiOiB0cnVlLCAicm91dGVfcHJldmlldyI6IHRydWV9LCAibGltaXRzIjogeyJtYXhfaW1hZ2VzIjogNCwgIm1heF9kaW0iOiAxNTY4LCAibWF4X2ltYWdlX2J5dGVzIjogMTI1ODI5MTIsICJtYXhfYXVkaW8iOiAxLCAibWF4X2ZpbGVzIjogMiwgImxhc3RfbiI6IDB9LCAic3RvcmUiOiB7Im9wZW4iOiB0cnVlfX0=",
+        "body_b64": "eyJvayI6IHRydWUsICJ2IjogIjIuMTMiLCAiZmVhdHVyZXMiOiB7ImltYWdlcyI6IHRydWUsICJhdWRpbyI6IGZhbHNlLCAiZmlsZXMiOiBmYWxzZSwgInZpZGVvIjogZmFsc2UsICJtb2RlbF9yb3V0aW5nIjogZmFsc2UsICJlcnJvcl9lbnJpY2giOiB0cnVlLCAiZGlhZ25vc3RpY3MiOiB0cnVlLCAicm91dGVfcHJldmlldyI6IHRydWV9LCAic2xvdHMiOiBbeyJuYW1lIjogIm9wZW5jb2RlIiwgImxhYmVsIjogIk9wZW5Db2RlIEdvIiwgInBhdGhzIjogWyIvemVuL2dvIiwgIi96ZW4iXSwgIm1vZGVsX3ByZWZpeGVzIjogW10sICJjb21wYXQiOiBudWxsfSwgeyJuYW1lIjogImhlbW1pbmd3YXkiLCAibGFiZWwiOiAiSGVtbWluZ3dheSIsICJwYXRocyI6IFsiL2hlbW1pbmd3YXkiLCAiL2h3Il0sICJtb2RlbF9wcmVmaXhlcyI6IFsiaGVtbWluZ3dheSJdLCAiY29tcGF0IjogbnVsbH0sIHsibmFtZSI6ICJkZWVwc2VlayIsICJsYWJlbCI6ICJEZWVwU2VlayIsICJwYXRocyI6IFsiL2RlZXBzZWVrIiwgIi9kcyJdLCAibW9kZWxfcHJlZml4ZXMiOiBbImRlZXBzZWVrIl0sICJjb21wYXQiOiBudWxsfSwgeyJuYW1lIjogInhpYW9taSIsICJsYWJlbCI6ICJYaWFvbWkgTWlNbyIsICJwYXRocyI6IFsiL3hpYW9taSIsICIvbWltbyJdLCAibW9kZWxfcHJlZml4ZXMiOiBbIm1pbW8iLCAieGlhb21pIl0sICJjb21wYXQiOiBudWxsfSwgeyJuYW1lIjogInN1YnEiLCAibGFiZWwiOiAiU3ViUSIsICJwYXRocyI6IFsiL3N1YnEiLCAiL3NxIl0sICJtb2RlbF9wcmVmaXhlcyI6IFsic3VicSJdLCAiY29tcGF0IjogInN1YnEifSwgeyJuYW1lIjogImluZmVyeCIsICJsYWJlbCI6ICJJbmZlclgiLCAicGF0aHMiOiBbIi9pbmZlcngiLCAiL2l4Il0sICJtb2RlbF9wcmVmaXhlcyI6IFtdLCAiY29tcGF0IjogImluZmVyeCJ9XSwgImxpbWl0cyI6IHsibWF4X2ltYWdlcyI6IDQsICJtYXhfZGltIjogMTU2OCwgIm1heF9pbWFnZV9ieXRlcyI6IDEyNTgyOTEyLCAibWF4X2F1ZGlvIjogMSwgIm1heF9maWxlcyI6IDIsICJsYXN0X24iOiAwfSwgInN0b3JlIjogeyJvcGVuIjogdHJ1ZX19",
         "headers": {
           "access-control-allow-origin": "*",
-          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake, X-Zen-Intake-Skipped, X-Zen-Compat",
           "content-type": "application/json"
         },
         "status": 200
@@ -71,10 +71,10 @@
         "path": "/"
       },
       "response": {
-        "body_b64": "eyJzdGF0dXMiOiAib2siLCAicHJveHkiOiAiamFuaXRvcmFpLWJyaWRnZS8yLjExIiwgInVwc3RyZWFtcyI6IHsib3BlbmNvZGUiOiAiaHR0cDovL21vY2stdXBzdHJlYW0uaW52YWxpZC92MSIsICJoZW1taW5nd2F5IjogImh0dHA6Ly9tb2NrLXVwc3RyZWFtLmludmFsaWQvdjEiLCAiZGVlcHNlZWsiOiAiaHR0cDovL21vY2stdXBzdHJlYW0uaW52YWxpZC92MSIsICJ4aWFvbWkiOiAiaHR0cDovL21vY2stdXBzdHJlYW0uaW52YWxpZC92MSJ9LCAidXNhZ2UiOiAiUG9pbnQgSmFuaXRvckFJIGJhc2UgVVJMIGF0IC92MSAoZS5nLiBodHRwOi8vU0VSVkVSOjgwODEvdjEpIGFuZCBwYXN0ZSB0aGUgcHJvdmlkZXIncyBrZXkgXHUyMDE0IGl0IGlzIHJvdXRlZCBieSBrZXkgcHJlZml4LiIsICJlbmRwb2ludHMiOiBbIi92MS9tb2RlbHMiLCAiL3YxL2NoYXQvY29tcGxldGlvbnMiLCAiL2hlYWx0aHoiXX0=",
+        "body_b64": "eyJzdGF0dXMiOiAib2siLCAicHJveHkiOiAiamFuaXRvcmFpLWJyaWRnZS8yLjEzIiwgInVwc3RyZWFtcyI6IHsib3BlbmNvZGUiOiAiaHR0cDovL21vY2stdXBzdHJlYW0uaW52YWxpZC92MSIsICJoZW1taW5nd2F5IjogImh0dHA6Ly9tb2NrLXVwc3RyZWFtLmludmFsaWQvdjEiLCAiZGVlcHNlZWsiOiAiaHR0cDovL21vY2stdXBzdHJlYW0uaW52YWxpZC92MSIsICJ4aWFvbWkiOiAiaHR0cDovL21vY2stdXBzdHJlYW0uaW52YWxpZC92MSIsICJzdWJxIjogImh0dHBzOi8vYXBpLnN1YnEuYWkvdjEiLCAiaW5mZXJ4IjogImh0dHBzOi8vbW9kZWwuaW5mZXJ4Lm5ldC9lbmRwb2ludHMvdjEifSwgInVzYWdlIjogIlBvaW50IEphbml0b3JBSSBiYXNlIFVSTCBhdCAvdjEgKGUuZy4gaHR0cDovL1NFUlZFUjo4MDgxL3YxKSBhbmQgcGFzdGUgdGhlIHByb3ZpZGVyJ3Mga2V5IFx1MjAxNCBpdCBpcyByb3V0ZWQgYnkga2V5IHByZWZpeC4iLCAiZW5kcG9pbnRzIjogWyIvdjEvbW9kZWxzIiwgIi92MS9jaGF0L2NvbXBsZXRpb25zIiwgIi9oZWFsdGh6Il19",
         "headers": {
           "access-control-allow-origin": "*",
-          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake, X-Zen-Intake-Skipped, X-Zen-Compat",
           "content-type": "application/json"
         },
         "status": 200
@@ -98,10 +98,10 @@
         "path": "/route/preview"
       },
       "response": {
-        "body_b64": "eyJvayI6IHRydWUsICJwYXRoIjogIi92MS9jaGF0L2NvbXBsZXRpb25zIiwgIm1ldGhvZCI6ICJQT1NUIiwgInNsb3QiOiAib3BlbmNvZGUiLCAidXBzdHJlYW1fc3VmZml4IjogIi9jaGF0L2NvbXBsZXRpb25zIiwgInJlYXNvbiI6ICJkZWZhdWx0IiwgIm1vZGVsIjogIk1pTW8tVjIuNi1GbGFzaCIsICJzdHJlYW0iOiBmYWxzZSwgIm1lc3NhZ2VzIjogMSwgImtleV9mcCI6ICI3ZDlmZTdlNiIsICJtb2RlbF9yb3V0aW5nIjogZmFsc2UsICJtb2RlbF9wcmVmaXhfbWF0Y2giOiB7InNsb3QiOiAieGlhb21pIiwgInByZWZpeCI6ICJtaW1vIn0sICJ3YXJuaW5ncyI6IFsibW9kZWwgJ01pTW8tVjIuNi1GbGFzaCcgbWF0Y2hlcyB0aGUgJ3hpYW9taScgc2xvdCdzIG1vZGVsIHByZWZpeCAnbWltbycsIGJ1dCBtb2RlbC1uYW1lIHJvdXRpbmcgaXMgZGlzYWJsZWQ7IHRoaXMgcmVxdWVzdCBnb2VzIHRvICdvcGVuY29kZScuIFVzZSBhbiBleHBsaWNpdCBwYXRoIGxpa2UgL3hpYW9taS92MSBpZiB5b3UgbWVhbnQgJ3hpYW9taScuIl19",
+        "body_b64": "eyJvayI6IHRydWUsICJwYXRoIjogIi92MS9jaGF0L2NvbXBsZXRpb25zIiwgIm1ldGhvZCI6ICJQT1NUIiwgInNsb3QiOiAib3BlbmNvZGUiLCAidXBzdHJlYW1fc3VmZml4IjogIi9jaGF0L2NvbXBsZXRpb25zIiwgInJlYXNvbiI6ICJkZWZhdWx0IiwgIm1vZGVsIjogIk1pTW8tVjIuNi1GbGFzaCIsICJzdHJlYW0iOiBmYWxzZSwgIm1lc3NhZ2VzIjogMSwgImtleV9mcCI6ICI3ZDlmZTdlNiIsICJtb2RlbF9yb3V0aW5nIjogZmFsc2UsICJtb2RlbF9wcmVmaXhfbWF0Y2giOiB7InNsb3QiOiAieGlhb21pIiwgInByZWZpeCI6ICJtaW1vIn0sICJ3YXJuaW5ncyI6IFtdfQ==",
         "headers": {
           "access-control-allow-origin": "*",
-          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake, X-Zen-Intake-Skipped, X-Zen-Compat",
           "content-type": "application/json"
         },
         "status": 200
@@ -136,7 +136,7 @@
         "body_b64": "eyJjaG9pY2VzIjpbeyJtZXNzYWdlIjoib2sifV19",
         "headers": {
           "access-control-allow-origin": "*",
-          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake, X-Zen-Intake-Skipped, X-Zen-Compat",
           "content-type": "text/html; charset=utf-8",
           "x-zen-route-reason": "default",
           "x-zen-slot": "opencode",
@@ -149,7 +149,7 @@
           "body_b64": "eyJtb2RlbCI6ICJtIiwgIm1lc3NhZ2VzIjogW3sicm9sZSI6ICJ1c2VyIiwgImNvbnRlbnQiOiAiaGkifV19",
           "headers": {
             "authorization": "Bearer sk-testkey-123456",
-            "user-agent": "janitorai-bridge/2.11 (OpenCode-Go-Compatible) (via Werkzeug/3.1.9)"
+            "user-agent": "janitorai-bridge/2.13 (OpenCode-Go-Compatible) (via Werkzeug/3.1.9)"
           },
           "method": "POST",
           "url": "http://mock-upstream.invalid/v1/chat/completions"
@@ -181,10 +181,10 @@
         "path": "/v1/chat/completions"
       },
       "response": {
-        "body_b64": "eyJlcnJvciI6IHsibWVzc2FnZSI6ICJJbnZhbGlkIGNyZWRlbnRpYWwgIFt6ZW46IHJvdXRlZCB0byBvcGVuY29kZSBiZWNhdXNlIGRlZmF1bHQ7IG1vZGVsIE1pTW8tVjIuNi1GbGFzaDsgdXBzdHJlYW0gbW9jay11cHN0cmVhbS5pbnZhbGlkL3YxL2NoYXQvY29tcGxldGlvbnMgYW5zd2VyZWQgNDAxOyB1cHN0cmVhbSByZWplY3RlZCB0aGUgQVBJIGtleSAoaW52YWxpZC9leHBpcmVkIGtleSwgd3JvbmcgcHJvdmlkZXIgZm9yIHRoaXMga2V5LCBvciBhIGtleSB0eXBlIHRoZSBwbGFuIGRvZXMgbm90IGNvdmVyKSB8IHJlcSAwMDAyN2FiNzc2NWNdIiwgInR5cGUiOiAiYXV0aGVudGljYXRpb25fZXJyb3IifX0=",
+        "body_b64": "eyJlcnJvciI6IHsibWVzc2FnZSI6ICJJbnZhbGlkIGNyZWRlbnRpYWwgIFt6ZW46IHJvdXRlZCB0byBvcGVuY29kZSBiZWNhdXNlIGRlZmF1bHQ7IG1vZGVsIE1pTW8tVjIuNi1GbGFzaDsgdXBzdHJlYW0gbW9jay11cHN0cmVhbS5pbnZhbGlkL3YxL2NoYXQvY29tcGxldGlvbnMgYW5zd2VyZWQgNDAxOyB1cHN0cmVhbSByZWplY3RlZCB0aGUgQVBJIGtleSAoaW52YWxpZC9leHBpcmVkIGtleSwgd3JvbmcgcHJvdmlkZXIgZm9yIHRoaXMga2V5LCBvciBhIGtleSB0eXBlIHRoZSBwbGFuIGRvZXMgbm90IGNvdmVyKSB8IHJlcSAwMDAyZGNiNzQxMmNdIiwgInR5cGUiOiAiYXV0aGVudGljYXRpb25fZXJyb3IifX0=",
         "headers": {
           "access-control-allow-origin": "*",
-          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake, X-Zen-Intake-Skipped, X-Zen-Compat",
           "content-type": "application/json",
           "x-zen-route-reason": "default",
           "x-zen-slot": "opencode",
@@ -197,7 +197,7 @@
           "body_b64": "eyJtb2RlbCI6ICJNaU1vLVYyLjYtRmxhc2giLCAibWVzc2FnZXMiOiBbeyJyb2xlIjogInVzZXIiLCAiY29udGVudCI6ICJoaSJ9XX0=",
           "headers": {
             "authorization": "Bearer sk-testkey-123456",
-            "user-agent": "janitorai-bridge/2.11 (OpenCode-Go-Compatible) (via Werkzeug/3.1.9)"
+            "user-agent": "janitorai-bridge/2.13 (OpenCode-Go-Compatible) (via Werkzeug/3.1.9)"
           },
           "method": "POST",
           "url": "http://mock-upstream.invalid/v1/chat/completions"
@@ -232,7 +232,7 @@
         "body_b64": "PGh0bWw+V0FGPC9odG1sPg==",
         "headers": {
           "access-control-allow-origin": "*",
-          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake, X-Zen-Intake-Skipped, X-Zen-Compat",
           "content-type": "text/html; charset=utf-8",
           "x-zen-route-reason": "default",
           "x-zen-slot": "opencode",
@@ -245,7 +245,7 @@
           "body_b64": "eyJtb2RlbCI6ICJtIiwgIm1lc3NhZ2VzIjogW119",
           "headers": {
             "authorization": "Bearer sk-testkey-123456",
-            "user-agent": "janitorai-bridge/2.11 (OpenCode-Go-Compatible) (via Werkzeug/3.1.9)"
+            "user-agent": "janitorai-bridge/2.13 (OpenCode-Go-Compatible) (via Werkzeug/3.1.9)"
           },
           "method": "POST",
           "url": "http://mock-upstream.invalid/v1/chat/completions"
@@ -285,7 +285,7 @@
         "body_b64": "ZGF0YTogYQoKZGF0YTogYgoKZGF0YTogW0RPTkVdCgo=",
         "headers": {
           "access-control-allow-origin": "*",
-          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake, X-Zen-Intake-Skipped, X-Zen-Compat",
           "content-type": "text/event-stream",
           "x-zen-route-reason": "default",
           "x-zen-slot": "opencode",
@@ -298,7 +298,7 @@
           "body_b64": "eyJtb2RlbCI6ICJtIiwgInN0cmVhbSI6IHRydWUsICJtZXNzYWdlcyI6IFtdfQ==",
           "headers": {
             "authorization": "Bearer sk-testkey-123456",
-            "user-agent": "janitorai-bridge/2.11 (OpenCode-Go-Compatible) (via Werkzeug/3.1.9)"
+            "user-agent": "janitorai-bridge/2.13 (OpenCode-Go-Compatible) (via Werkzeug/3.1.9)"
           },
           "method": "POST",
           "url": "http://mock-upstream.invalid/v1/chat/completions"
@@ -325,7 +325,7 @@
         "body_b64": "eyJlcnJvciI6IHsibWVzc2FnZSI6ICJOb3QgZm91bmQ6IC9ub3QtYW4tYXBpL2NoYXQvY29tcGxldGlvbnMuIFVzZSAvdjEvLi4uICIsICJ0eXBlIjogImludmFsaWRfcmVxdWVzdF9lcnJvciJ9fQ==",
         "headers": {
           "access-control-allow-origin": "*",
-          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake, X-Zen-Intake-Skipped, X-Zen-Compat",
           "content-type": "application/json",
           "x-zen-route-reason": "no-route",
           "x-zen-slot": ""
@@ -358,7 +358,7 @@
         "body_b64": "eyJlcnJvciI6IHsibWVzc2FnZSI6ICJGb3J3YXJkIHJlZnVzZWQ6IHRhcmdldCBtdXN0IGJlIGEgcHVibGljIGh0dHBzIG9yaWdpbiAoT3BlbkFJIGNvbXBhdGlibGUpIiwgInR5cGUiOiAicHJveHlfZXJyb3IifX0=",
         "headers": {
           "access-control-allow-origin": "*",
-          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake, X-Zen-Intake-Skipped, X-Zen-Compat",
           "content-type": "application/json",
           "x-zen-route-reason": "",
           "x-zen-slot": ""
@@ -395,7 +395,7 @@
         "body_b64": "eyJjaG9pY2VzIjpbXX0=",
         "headers": {
           "access-control-allow-origin": "*",
-          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake, X-Zen-Intake-Skipped, X-Zen-Compat",
           "content-type": "text/html; charset=utf-8",
           "x-zen-route-reason": "default",
           "x-zen-slot": "opencode",
@@ -408,7 +408,7 @@
           "body_b64": "eyJtb2RlbCI6ICJtIiwgIm1lc3NhZ2VzIjogW3sicm9sZSI6ICJ1c2VyIiwgImNvbnRlbnQiOiBbeyJ0eXBlIjogInRleHQiLCAidGV4dCI6ICJsb29rIn0sIHsidHlwZSI6ICJpbWFnZV91cmwiLCAiaW1hZ2VfdXJsIjogeyJ1cmwiOiAiZGF0YTppbWFnZS9wbmc7YmFzZTY0LEZBS0UtL2NhdC5wbmcifX1dfV19",
           "headers": {
             "authorization": "Bearer sk-testkey-123456",
-            "user-agent": "janitorai-bridge/2.11 (OpenCode-Go-Compatible) (via Werkzeug/3.1.9)"
+            "user-agent": "janitorai-bridge/2.13 (OpenCode-Go-Compatible) (via Werkzeug/3.1.9)"
           },
           "method": "POST",
           "url": "http://mock-upstream.invalid/v1/chat/completions"
@@ -432,7 +432,7 @@
         "path": "/img/upload"
       },
       "response": {
-        "body_b64": "eyJvayI6IHRydWUsICJwYXRoIjogIi9pbWcvMTc5NjI0NDk2Mi0xNGE2MzkwMzc1LnBuZyIsICJ1cmwiOiAiaHR0cHM6Ly90ZXN0LW5ncm9rLmV4YW1wbGUuZGV2L2ltZy8xNzk2MjQ0OTYyLTE0YTYzOTAzNzUucG5nIiwgImlkIjogIjE3OTYyNDQ5NjItMTRhNjM5MDM3NS5wbmciLCAic2l6ZSI6IDY3fQ==",
+        "body_b64": "eyJvayI6IHRydWUsICJwYXRoIjogIi9pbWcvMTc5NjI1MTg1OS02ZjRiNGFjYjk0LnBuZyIsICJ1cmwiOiAiaHR0cHM6Ly90ZXN0LW5ncm9rLmV4YW1wbGUuZGV2L2ltZy8xNzk2MjUxODU5LTZmNGI0YWNiOTQucG5nIiwgImlkIjogIjE3OTYyNTE4NTktNmY0YjRhY2I5NC5wbmciLCAic2l6ZSI6IDY3fQ==",
         "headers": {
           "content-type": "application/json"
         },
@@ -512,7 +512,7 @@
         "body_b64": "eyJlcnJvciI6IHsibWVzc2FnZSI6ICJOb3QgZm91bmQiLCAidHlwZSI6ICJpbnZhbGlkX3JlcXVlc3RfZXJyb3IifX0=",
         "headers": {
           "access-control-allow-origin": "*",
-          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake, X-Zen-Intake-Skipped, X-Zen-Compat",
           "content-type": "application/json"
         },
         "status": 404
@@ -542,7 +542,7 @@
         "body_b64": "",
         "headers": {
           "access-control-allow-origin": "*",
-          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake, X-Zen-Intake-Skipped, X-Zen-Compat",
           "content-type": "text/html; charset=utf-8"
         },
         "status": 204
@@ -577,5 +577,5 @@
       "upstream_seen": []
     }
   ],
-  "generated_from": "zen-cors-proxy.py v2.11"
+  "generated_from": "zen-cors-proxy.py v2.13"
 }

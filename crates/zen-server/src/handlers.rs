@@ -119,6 +119,26 @@ pub async fn peer_middleware(mut req: Request, next: axum::middleware::Next) -> 
 // Meta routes
 // ---------------------------------------------------------------------------
 
+/// Slot table for the in-editor route harness. Names, labels and path aliases
+/// are already public via `/`'s `upstreams` map + `/route/preview` reasons;
+/// base URLs and keys stay out of `/capabilities`.
+fn capability_slots(cfg: &zen_core::config::Config) -> Value {
+    Value::Array(
+        cfg.upstreams
+            .iter()
+            .map(|slot| {
+                json!({
+                    "name": slot.name,
+                    "label": slot.label,
+                    "paths": slot.paths,
+                    "model_prefixes": slot.model_prefixes,
+                    "compat": slot.compat,
+                })
+            })
+            .collect(),
+    )
+}
+
 fn info_body(state: &AppState) -> Value {
     let mut upstreams = Map::new();
     for slot in &state.cfg.upstreams {
@@ -162,6 +182,7 @@ async fn capabilities(State(state): State<Arc<AppState>>) -> Response {
                 "diagnostics": true,
                 "route_preview": true,
             },
+            "slots": capability_slots(cfg),
             "limits": {
                 "max_images": cfg.image_intake_max_images,
                 "max_dim": cfg.image_intake_max_dim,

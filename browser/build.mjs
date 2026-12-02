@@ -8,7 +8,7 @@ const banner = `// ==UserScript==
 // @name         JanitorAI: Real Image Intake (bridge companion)
 // @namespace    https://github.com/ARTHURMURILO/janitorai-go-and-image-intake-fixer
 // @version      ${version}
-// @description  Composer-first multimodal intake for JanitorAI via your own Zen bridge: attach images/audio/files, inline attachment tray, route diagnostics, native-feeling settings, model-editor route harness.
+// @description  Composer-first multimodal intake for JanitorAI via your own Zen bridge: attach images/audio/files/readable text docs, inline attachment tray, editable route harness, native-feeling settings.
 // @author       Arthur + DSH
 // @license      MIT
 // @homepageURL  https://github.com/ARTHURMURILO/janitorai-go-and-image-intake-fixer

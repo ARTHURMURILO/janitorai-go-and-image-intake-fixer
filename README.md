@@ -181,6 +181,8 @@ at all.
 | hemmingway | `/hemmingway/v1` (or `/hw/v1`) | Hemmingway | `HEMMINGWAY_URL` (`https://hemmingway.io/v1`) |
 | deepseek | `/deepseek/v1` (or `/ds/v1`) | DeepSeek | `DEEPSEEK_URL` (`https://api.deepseek.com/v1`) |
 | xiaomi | `/xiaomi/v1` (or `/mimo/v1`) | Xiaomi MiMo | `XIAOMI_URL` (`https://api.xiaomimimo.com/v1`) |
+| subq | `/subq/v1` (or `/sq/v1`) | SubQ Savant | `SUBQ_URL` (`https://api.subq.ai/v1`) |
+| inferx | `/inferx/v1` (or `/ix/v1`) | InferX (OpenAI-compatible, vLLM) | `INFERX_URL` (`https://model.inferx.net/endpoints/v1`; copy your tenant URL from the InferX Console) |
 | custom 1 | `/custom1/v1` (or `/c1/v1`) | any OpenAI compatible API | `CUSTOM1_URL` (slot absent until set) |
 | custom 2 | `/custom2/v1` (or `/c2/v1`) | any OpenAI compatible API | `CUSTOM2_URL` (slot absent until set) |
 
@@ -194,9 +196,21 @@ a bare slot root maps to the completions endpoint.
 untouched to whichever slot the path selected. Endpoint selected there means
 that key is the right key, per config, nothing to copy anywhere.
 
-**Model names self-route as a fallback:** on a generic `/v1` URL,
-`deepseek-*`, `mimo-*` / `xiaomi-*` and `hemmingway-*` model names find
-their own slot automatically.
+**Model names self-route only if you opt in:** with `ZEN_MODEL_ROUTING=1` on a
+generic `/v1` URL, `deepseek-*`, `mimo-*` / `xiaomi-*`, `hemmingway-*` and
+`subq-*` model names find their own slot automatically. It is **off by default**
+because an OpenCode-hosted `mimo-*` request must not be sent to Xiaomi with the
+OpenCode key (the 2026-12-02 401 regression). Prefer the path slots above.
+
+**Provider quirks are patched at the bridge, per slot.** SubQ rejects
+non-`1` temperature, `logprobs`/`logit_bias`/legacy `functions`, `audio`,
+remote image URLs and non-PDF file parts; the bridge forces temperature `1`,
+drops those parameters, keeps inline images, and turns a disabled-reasoning
+request into `reasoning_effort: "low"` (SubQ can never turn reasoning off).
+InferX serves vLLM-backed endpoints: the bridge downgrades the `developer` role
+to `system`, sends `max_tokens` instead of `max_completion_tokens`, and maps
+thinking requests to `chat_template_kwargs.thinking.enabled` for DeepSeek/GLM
+models. Applied rewrites are visible in `X-Zen-Compat` and `/debug/*`.
 
 **Custom slots:** add `export CUSTOM1_URL="https://any.openai.compat/v1"`
 to `start-zen-proxy.local.sh` and restart. Unset slots answer an honest 404
@@ -291,8 +305,10 @@ as its browser shows your key.
 | `UPSTREAM_URL` / `HEMMINGWAY_URL` | built-in | override the opencode / hemmingway slot bases |
 | `DEEPSEEK_URL` | `https://api.deepseek.com/v1` | deepseek slot base |
 | `XIAOMI_URL` | `https://api.xiaomimimo.com/v1` | xiaomi slot base |
+| `SUBQ_URL` | `https://api.subq.ai/v1` | SubQ slot base |
+| `INFERX_URL` | `https://model.inferx.net/endpoints/v1` | InferX slot base (tenant-scoped URL from the Console) |
 | `CUSTOM1_URL` / `CUSTOM2_URL` | *(unset = no slot)* | any OpenAI compatible endpoint for `/custom1`, `/custom2` |
-| `PROXY_USER_AGENT` | `janitorai-bridge/2.5` | UA sent upstream (tagged, not spoofed) |
+| `PROXY_USER_AGENT` | `janitorai-bridge/<version>` | UA sent upstream (tagged, not spoofed) |
 | `SESSION_FILE` | `~/.config/zen-proxy/session` | persisted session id |
 | `IMAGE_INTAKE` | `1` | master switch |
 | `IMAGE_INTAKE_MAX_IMAGES` | `4` | max images per request |

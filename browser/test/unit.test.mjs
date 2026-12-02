@@ -47,18 +47,37 @@ function makeDom(opts = {}) {
           if (u.includes('/capabilities')) return respond(200, {
             ok: true, v: '2.10',
             features: { images: true, audio: opts.audio !== false, files: opts.files !== false, model_routing: false },
+            slots: [
+              { name: 'opencode', label: 'OpenCode Go', paths: ['/zen/go', '/zen'], model_prefixes: [] },
+              { name: 'hemmingway', label: 'Hemmingway', paths: ['/hemmingway', '/hw'], model_prefixes: ['hemmingway'] },
+              { name: 'deepseek', label: 'DeepSeek', paths: ['/deepseek', '/ds'], model_prefixes: ['deepseek'] },
+              { name: 'xiaomi', label: 'Xiaomi MiMo', paths: ['/xiaomi', '/mimo'], model_prefixes: ['mimo', 'xiaomi'] },
+              { name: 'subq', label: 'SubQ', paths: ['/subq', '/sq'], model_prefixes: ['subq'] },
+              { name: 'inferx', label: 'InferX', paths: ['/inferx', '/ix'], model_prefixes: [] },
+            ],
             limits: { max_images: 4 },
             store: { open: true },
           });
           if (u.includes('/img/token')) return respond(200, { ok: true, token: '', auth: 'disabled' });
           if (u.includes('/img/upload')) return respond(200, { ok: true, url: 'https://bridge.example/img/mock-cat.png', id: 'mock-cat.png', size: 3 });
-          if (u.includes('/route/preview')) return respond(200, {
-            ok: true, slot: 'opencode', reason: 'default', upstream_suffix: '/chat/completions',
-            model: 'mimo-v2.6-flash', model_routing: false,
-            model_prefix_match: { slot: 'xiaomi', prefix: 'mimo' },
-            warnings: ["model 'mimo-v2.6-flash' matches the 'xiaomi' slot's model prefix 'mimo', but model-name routing is disabled; this request goes to 'opencode'."],
-          });
-          if (u.includes('/chat/completions')) return respond(401,
+          if (u.includes('/route/preview')) {
+            let payload = {};
+            try { payload = JSON.parse(req.data || '{}'); } catch { /* ignore */ }
+            const path = String(payload.path || '/v1');
+            let slot = 'opencode', reason = 'default';
+            if (/^\/(xiaomi|mimo)(\/|$)/.test(path)) { slot = 'xiaomi'; reason = 'path:/xiaomi'; }
+            else if (/^\/(deepseek|ds)(\/|$)/.test(path)) { slot = 'deepseek'; reason = 'path:/deepseek'; }
+            else if (/^\/(hemmingway|hw)(\/|$)/.test(path)) { slot = 'hemmingway'; reason = 'path:/hemmingway'; }
+            else if (/^\/(subq|sq)(\/|$)/.test(path)) { slot = 'subq'; reason = 'path:/subq'; }
+            else if (/^\/(inferx|ix)(\/|$)/.test(path)) { slot = 'inferx'; reason = 'path:/inferx'; }
+            return respond(200, {
+              ok: true, path, method: 'POST', slot, reason, upstream_suffix: '/chat/completions',
+              model: 'mimo-v2.6-flash', model_routing: false,
+              model_prefix_match: { slot: 'xiaomi', prefix: 'mimo' },
+              warnings: [],
+            });
+          }
+          if (u.includes('/chat/completions') || /\/v1$/.test(u)) return respond(401,
             { error: { message: 'Invalid credential  [zen: routed to opencode because default | req mock]', type: 'authentication_error' } },
             { 'x-zen-slot': 'opencode', 'x-zen-route-reason': 'default', 'x-zen-request-id': 'mockreq' });
           return respond(404, { error: 'not found' });
@@ -148,20 +167,62 @@ test('4) inline rendering: images become figures, audio and files become cards, 
   dom.window.close();
 });
 
-test('5) route harness: mounts under #proxy-url and previews the bridge routing decision', async () => {
+test('5) route harness: editable proxy path + bridge presets preview the routing decision', async () => {
   const { w, dom } = await boot();
   const harness = await waitFor(() => w.document.querySelector('[data-zen="route-harness"]'), 3000, 'harness');
   assert.ok(harness, 'harness mounted');
-  await waitFor(() => /opencode/.test(harness.querySelector('.zk-harness-slot')?.textContent || ''), 4000, 'preview slot');
-  assert.match(harness.querySelector('.zk-harness-slot').textContent, /opencode/);
-  assert.match(harness.querySelector('.zk-harness-why').textContent, /default/);
-  assert.match(harness.querySelector('.zk-harness-warn').textContent, /model-name routing is disabled/i);
-  // test-through-bridge button
+  const pathInput = harness.querySelector('.zk-harness-path');
+  const slot = harness.querySelector('.zk-harness-slot');
+  const why = harness.querySelector('.zk-harness-why');
+  assert.ok(pathInput, 'editable path input present');
+  assert.equal(pathInput.value, '/v1', 'path starts from the proxy URL');
+  await waitFor(() => /opencode/.test(slot?.textContent || ''), 4000, 'preview slot');
+  assert.match(slot.textContent, /opencode/);
+  assert.match(why.textContent, /default/);
+  // the old model-prefix warning is gone (backend no longer sends it)
+  assert.equal(harness.querySelector('.zk-harness-warn').style.display, 'none');
+  assert.equal(/model-name routing is disabled/i.test(harness.textContent), false);
+  // presets come from the bridge slot table
+  const presets = [...harness.querySelectorAll('datalist option')].map((o) => o.value);
+  assert.ok(presets.includes('/deepseek/v1'), 'deepseek preset: ' + presets.join(','));
+  assert.ok(presets.includes('/xiaomi/v1'), 'xiaomi preset');
+  assert.ok(presets.includes('/subq/v1'), 'subq preset');
+  const presetChips = [...harness.querySelectorAll('.zk-harness-preset')].map((c) => c.dataset.path);
+  assert.ok(presetChips.includes('/deepseek/v1') && presetChips.includes('/inferx/v1'), 'visible preset chips: ' + presetChips.join(','));
+  // editing the path previews another slot without touching the saved proxy
+  pathInput.value = '/deepseek/v1';
+  pathInput.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await waitFor(() => /deepseek/.test(slot.textContent || ''), 4000, 'deepseek slot');
+  assert.match(why.textContent, /path:\/deepseek/);
+  assert.equal(harness.querySelector('.zk-harness-reset').hidden, false, 'reset appears for an edited path');
+  harness.querySelector('.zk-harness-reset').click();
+  await waitFor(() => /opencode/.test(slot.textContent || ''), 4000, 'reset slot');
+  assert.equal(pathInput.value, '/v1', 'reset restores the proxy path');
+  // test-through-bridge sends to the edited path
   const testBtn = [...harness.querySelectorAll('button')].find((b) => /Test through bridge/.test(b.textContent || ''));
   assert.ok(testBtn, 'test button present');
   testBtn.click();
   await waitFor(() => /HTTP 401/.test(harness.querySelector('.zk-harness-out')?.textContent || ''), 4000, 'test output');
   assert.match(harness.querySelector('.zk-harness-out').textContent, /slot opencode/);
+  dom.window.close();
+});
+
+test('5b) text documents attach inline: wrapped block in the editor + removable chip', async () => {
+  const { w, dom } = await boot();
+  await waitFor(() => w.JanitorZen, 3000, 'api');
+  const file = new w.File(['# Notes\n\nRemember the milk.'], 'notes.md', { type: 'text/markdown' });
+  await w.JanitorZen.attachFiles([file]);
+  const ta = w.document.querySelector('textarea._chatTextarea_1e2lg_1');
+  await waitFor(() => /Attached document: notes\.md/.test(ta.value), 3000, 'doc inserted');
+  assert.match(ta.value, /\[\[Attached document: notes\.md\]\]/);
+  assert.match(ta.value, /<<<BEGIN DOCUMENT>>>/);
+  assert.match(ta.value, /Remember the milk\./);
+  assert.match(ta.value, /<<<END DOCUMENT>>>/);
+  const chip = await waitFor(() => [...w.document.querySelectorAll('.zk-chip')].find((c) => /notes\.md/.test(c.textContent || '')), 3000, 'doc chip');
+  assert.match(chip.textContent, /Inline text/);
+  chip.querySelector('.zk-chip-x').click();
+  await waitFor(() => !/Attached document/.test(ta.value), 2000, 'doc block removed');
+  assert.equal(w.document.querySelectorAll('.zk-chip').length, 0, 'chip removed');
   dom.window.close();
 });
 

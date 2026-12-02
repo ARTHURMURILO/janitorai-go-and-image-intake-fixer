@@ -6,7 +6,7 @@ import { bridgeBase, upload, ensureToken, verifyAndLearn, forgetBridge, health, 
 import { composer, editorText, insertAtCaret, replaceInEditor, messageRows, $, $$, schedule, isChatPage } from './dom.js';
 import { button, el, modal, root, svgIcon, toast } from './ui.js';
 
-export type Kind = 'image' | 'audio' | 'file';
+export type Kind = 'image' | 'audio' | 'file' | 'doc';
 type State = 'uploading' | 'ready' | 'failed';
 interface Attachment {
   id: string; kind: Kind; name: string; mime: string; size: number;
@@ -30,6 +30,17 @@ const IMG_EXT = /\.(png|jpe?g|webp|gif)(\?|$)/i;
 const AUDIO_EXT = /\.(mp3|wav|ogg|opus|m4a|flac)(\?|$)/i;
 const FILE_EXT = /\.(pdf|txt|md|docx?|csv|json|epub)(\?|$)/i;
 
+// Readable text documents are read in the browser and injected as inline
+// text (wrapped), so they need no bridge upload and survive on vanilla
+// JanitorAI. Capped so a stray log file cannot blow up the chat context.
+const TEXT_EXT = /\.(txt|text|md|markdown|mdx|csv|tsv|json|jsonl|ndjson|ya?ml|xml|html?|log|ini|toml|cfg|conf|env|py|ipynb|js|mjs|cjs|ts|tsx|jsx|rs|go|rb|php|java|kt|kts|c|h|cc|cpp|cxx|hpp|cs|swift|lua|sh|bash|zsh|fish|ps1|bat|sql|r|pl|pm|tex|srt|vtt|nfo)$/i;
+const TEXT_ACCEPT = '.txt,.text,.md,.markdown,.mdx,.csv,.tsv,.json,.jsonl,.yaml,.yml,.xml,.html,.htm,.log,.ini,.toml,.cfg,.conf,.env,.py,.ipynb,.js,.mjs,.cjs,.ts,.tsx,.jsx,.rs,.go,.rb,.php,.java,.kt,.c,.h,.cc,.cpp,.cxx,.hpp,.cs,.swift,.lua,.sh,.bash,.zsh,.fish,.ps1,.bat,.sql,.r,.pl,.tex,.srt,.vtt';
+const DOC_MAX_BYTES = 1024 * 1024;
+const DOC_MAX_CHARS = 120_000;
+const DOC_OPEN = '<<<BEGIN DOCUMENT>>>';
+const DOC_CLOSE = '<<<END DOCUMENT>>>';
+const DOC_RE = /\[\[Attached document: ([^\]\n]+)\]\]\n<<<BEGIN DOCUMENT>>>\n([\s\S]*?)\n<<<END DOCUMENT>>>/g;
+
 function uid(): string {
   try { return crypto.randomUUID(); } catch { return 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 }
@@ -38,20 +49,29 @@ function safeName(name: string): string {
   return (name || 'file').replace(/[\[\](){}<>]/g, '').slice(0, 60) || 'file';
 }
 
+function isTextDoc(file: File): boolean {
+  const name = String(file.name || '');
+  if (/^(dockerfile|makefile|readme|license|notice|changelog)(\.[a-z0-9]+)?$/i.test(name)) return true;
+  if (/^(image|audio|video)\//i.test(file.type || '')) return false;
+  if (/^text\//i.test(file.type || '')) return true;
+  if (/^application\/(json|ld\+json|xml|x-yaml|yaml|x-ndjson)$/i.test(file.type || '')) return true;
+  return TEXT_EXT.test(name);
+}
+
 function kindForFile(file: File): Kind {
   if (/^image\//i.test(file.type) || IMG_EXT.test(file.name)) return 'image';
   if (/^audio\//i.test(file.type) || AUDIO_EXT.test(file.name)) return 'audio';
+  if (isTextDoc(file)) return 'doc';
   return 'file';
 }
 
 function kindEnabled(kind: Kind): boolean {
-  const k = get().kinds;
-  if (kind === 'image') return true;
-  return !!k[kind];
+  if (kind === 'image' || kind === 'doc') return true;
+  return !!get().kinds[kind];
 }
 
 function kindLabel(kind: Kind): string {
-  return kind === 'image' ? 'image' : kind === 'audio' ? 'audio' : 'file';
+  return kind === 'image' ? 'image' : kind === 'audio' ? 'audio' : kind === 'doc' ? 'text file' : 'file';
 }
 
 // ---------------------------------------------------------------------------
@@ -169,7 +189,9 @@ function pickFiles(): void {
   const caps = get().caps?.features || {};
   const accepts: string[] = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
   if (caps.audio || get().kinds.audio) accepts.push('audio/wav', 'audio/x-wav', 'audio/mpeg');
-  if (caps.files || get().kinds.file) accepts.push('application/pdf', 'text/plain', '.md', '.txt', '.csv', '.json');
+  if (caps.files || get().kinds.file) accepts.push('application/pdf');
+  // Readable text documents are a local, always-available intake path.
+  accepts.push(TEXT_ACCEPT);
   fileInput.accept = accepts.join(',');
   fileInput.click();
 }
@@ -177,7 +199,8 @@ function pickFiles(): void {
 export async function attachFiles(files: File[]): Promise<void> {
   const list = files.filter(Boolean);
   if (!list.length) return;
-  if (!bridgeBase()) {
+  const needsBridge = list.some((f) => kindForFile(f) !== 'doc');
+  if (needsBridge && !bridgeBase()) {
     toast('Zen bridge not configured yet. Open a chat once (it learns the bridge), or set it in Zen settings.', 'warn');
     return;
   }
@@ -187,6 +210,7 @@ export async function attachFiles(files: File[]): Promise<void> {
       toast(`${kindLabel(kind)} attachments are not supported by this bridge yet.`, 'warn');
       continue;
     }
+    if (kind === 'doc') { await attachDoc(file); continue; }
     const rec: Attachment = {
       id: uid(), kind, name: safeName(file.name), mime: file.type || '', size: file.size,
       state: 'uploading', file,
@@ -195,6 +219,53 @@ export async function attachFiles(files: File[]): Promise<void> {
     attachments.set(rec.id, rec);
     renderChips();
     doUpload(rec);
+  }
+}
+
+function fileText(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resolve(String(fr.result ?? ''));
+    fr.onerror = () => reject(new Error('FILE_READ'));
+    fr.readAsText(file);
+  });
+}
+
+function docBlock(name: string, text: string): string {
+  const body = text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').replace(/\s+$/, '');
+  return `[[Attached document: ${name}]]\n${DOC_OPEN}\n${body}\n${DOC_CLOSE}`;
+}
+
+async function attachDoc(file: File): Promise<void> {
+  const name = safeName(file.name || 'document.txt');
+  try {
+    if (file.size > DOC_MAX_BYTES) {
+      toast(`"${name}" is too large for inline text (max 1 MB).`, 'error');
+      return;
+    }
+    const raw = await fileText(file);
+    if (raw.length > DOC_MAX_CHARS) {
+      toast(`"${name}" has too much text (max ${Math.round(DOC_MAX_CHARS / 1000)}k characters).`, 'error');
+      return;
+    }
+    if (!raw.trim()) { toast(`"${name}" is empty.`, 'warn'); return; }
+    const markdown = docBlock(name, raw);
+    if (!insertAtCaret(markdown + '\n')) {
+      toast('Could not insert the document into the composer.', 'error');
+      return;
+    }
+    const rec: Attachment = {
+      id: uid(), kind: 'doc', name, mime: file.type || 'text/plain',
+      size: file.size, state: 'ready', markdown,
+    };
+    attachments.set(rec.id, rec);
+    byMarkdown.set(markdown, rec.id);
+    renderChips();
+    logDiag('attach', 'info', `attached ${name} as inline text`, { chars: raw.length });
+  } catch (e: any) {
+    const code = String(e && e.message || e);
+    logDiag('attach', 'error', 'text document attach failed: ' + code, { name });
+    toast(`Could not read "${name}" (${code}).`, 'error');
   }
 }
 
@@ -231,6 +302,7 @@ async function doUpload(rec: Attachment): Promise<void> {
 function tokenFor(rec: Attachment, url: string): string {
   if (rec.kind === 'image') return `![${rec.name}](${url})`;
   if (rec.kind === 'audio') return `[audio:${rec.name}](${url})`;
+  if (rec.kind === 'doc') return ''; // documents are inserted as inline text, never uploaded
   return `[file:${rec.name}](${url})`;
 }
 
@@ -242,17 +314,32 @@ interface RenderedToken { kind: Kind; name: string; url: string; markdown: strin
 
 function scanTokens(text: string): RenderedToken[] {
   const out: RenderedToken[] = [];
-  for (const re of [IMG_RE, AUDIO_RE, FILE_RE]) re.lastIndex = 0;
+  for (const re of [IMG_RE, AUDIO_RE, FILE_RE, DOC_RE]) re.lastIndex = 0;
   let m: RegExpExecArray | null;
   while ((m = IMG_RE.exec(text))) out.push({ kind: 'image', name: m[1] || 'image', url: m[2], markdown: m[0] });
   while ((m = AUDIO_RE.exec(text))) out.push({ kind: 'audio', name: m[1] || 'audio file', url: m[2], markdown: m[0] });
   while ((m = FILE_RE.exec(text))) out.push({ kind: 'file', name: m[1] || 'file', url: m[2], markdown: m[0] });
+  while ((m = DOC_RE.exec(text))) out.push({ kind: 'doc', name: m[1] || 'document', url: '', markdown: m[0] });
   return out;
 }
 
 function adoptToken(t: RenderedToken): Attachment {
-  for (const rec of attachments.values()) if (rec.remoteUrl === t.url) return rec;
-  const rec: Attachment = { id: uid(), kind: t.kind, name: t.name, mime: '', size: 0, state: 'ready', remoteUrl: t.url, markdown: t.markdown };
+  for (const rec of attachments.values()) {
+    if (t.kind === 'doc') {
+      if (rec.kind === 'doc' && rec.markdown === t.markdown) return rec;
+    } else if (rec.remoteUrl === t.url) return rec;
+  }
+  if (t.kind === 'doc') {
+    // The user may have edited inside the block; keep the chip attached by
+    // name and follow the current block so removal still cleans it up.
+    for (const rec of attachments.values()) {
+      if (rec.kind === 'doc' && rec.name === t.name) {
+        rec.markdown = t.markdown;
+        return rec;
+      }
+    }
+  }
+  const rec: Attachment = { id: uid(), kind: t.kind, name: t.name, mime: '', size: 0, state: 'ready', remoteUrl: t.url || undefined, markdown: t.markdown };
   attachments.set(rec.id, rec);
   byMarkdown.set(t.markdown, rec.id);
   return rec;
@@ -268,15 +355,19 @@ export function renderChips(): void {
   }
   const text = editorText();
   const tokens = scanTokens(text);
-  const inText = new Set(tokens.map((t) => t.url));
+  const urlsInText = new Set(tokens.filter((t) => t.url).map((t) => t.url));
+  const docNamesInText = new Set(tokens.filter((t) => t.kind === 'doc').map((t) => t.name));
+  const inMessage = (rec: Attachment): boolean => rec.kind === 'doc'
+    ? docNamesInText.has(rec.name)
+    : !!rec.remoteUrl && urlsInText.has(rec.remoteUrl);
   // prune stale ready records whose markdown was removed from the editor
   for (const rec of Array.from(attachments.values())) {
-    if (rec.state === 'ready' && rec.remoteUrl && !inText.has(rec.remoteUrl)) {
+    if (rec.state === 'ready' && !inMessage(rec)) {
       attachments.delete(rec.id);
       if (rec.markdown) byMarkdown.delete(rec.markdown);
     }
   }
-  const pending = Array.from(attachments.values()).filter((r) => !r.remoteUrl || !inText.has(r.remoteUrl));
+  const pending = Array.from(attachments.values()).filter((r) => !inMessage(r));
   const items: Attachment[] = [...tokens.map(adoptToken), ...pending];
   const sig = items.map((r) => [r.id, r.kind, r.name, r.state, r.remoteUrl || ''].join('|')).join(';');
   if (host.dataset.zkSig === sig) return;
@@ -303,7 +394,9 @@ function chipEl(rec: Attachment): HTMLElement {
   } else chip.appendChild(iconBox(rec.kind));
   const meta = el('div', 'zk-chip-meta');
   meta.append(el('span', 'zk-chip-name', rec.name));
-  const stateText = rec.state === 'uploading' ? 'Uploading…' : rec.state === 'failed' ? 'Failed — retry' : 'Ready';
+  const stateText = rec.kind === 'doc'
+    ? 'Inline text'
+    : rec.state === 'uploading' ? 'Uploading…' : rec.state === 'failed' ? 'Failed — retry' : 'Ready';
   meta.append(el('span', 'zk-chip-state', stateText));
   chip.appendChild(meta);
   if (rec.state === 'failed') {
@@ -332,7 +425,17 @@ function iconBox(kind: Kind): HTMLElement {
 }
 
 function removeAttachment(rec: Attachment): void {
-  if (rec.markdown) replaceInEditor(rec.markdown, '');
+  let block = rec.markdown || '';
+  if (rec.kind === 'doc') {
+    // Re-scan so edits inside the document don't defeat removal.
+    const text = editorText();
+    DOC_RE.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = DOC_RE.exec(text))) {
+      if ((m[1] || '') === rec.name) { block = m[0]; break; }
+    }
+  }
+  if (block) replaceInEditor(block, '');
   if (rec.previewUrl) { try { URL.revokeObjectURL(rec.previewUrl); } catch { /* ignore */ } }
   attachments.delete(rec.id);
   if (rec.markdown) byMarkdown.delete(rec.markdown);
@@ -351,7 +454,7 @@ export function bindPaste(): void {
     if (!(target === c.editor || c.editor.contains(target))) return;
     const dt = e.clipboardData;
     if (!dt) return;
-    const files = Array.from(dt.files || []).filter((f) => /^(image|audio)\//i.test(f.type || ''));
+    const files = Array.from(dt.files || []).filter((f) => /^(image|audio)\//i.test(f.type || '') || isTextDoc(f));
     if (!files.length) return;
     e.preventDefault();
     attachFiles(files);
@@ -402,7 +505,7 @@ export function bindDragDrop(): void {
     if (!isChatPage()) return;
     const dt = e.dataTransfer;
     if (!dt) return;
-    const files = Array.from(dt.files || []).filter((f) => /^(image|audio|application\/pdf|text\/)/i.test(f.type || '') || FILE_EXT.test(f.name));
+    const files = Array.from(dt.files || []).filter((f) => /^(image|audio|application\/pdf|text\/)/i.test(f.type || '') || FILE_EXT.test(f.name) || TEXT_EXT.test(f.name));
     let uri = '';
     try { uri = (dt.getData('text/uri-list') || dt.getData('text/plain') || '').trim().split(/\s+/)[0] || ''; } catch { /* ignore */ }
     if (!files.length && !/^https?:\/\//i.test(uri)) return;
@@ -673,7 +776,7 @@ export function openZenSheet(): void {
   };
   mkRow('Bridge version', s.bridge.version || 'unknown');
   mkRow('Upload store', s.auth.storeOpen ? 'open store (no token needed)' : s.auth.token ? 'token mode (bound)' : 'not bound yet');
-  mkRow('Attachment kinds', [s.kinds.image ? 'images' : '', s.kinds.audio ? 'audio' : '', s.kinds.file ? 'files' : ''].filter(Boolean).join(' · ') || 'images');
+  mkRow('Attachment kinds', [s.kinds.image ? 'images' : '', s.kinds.audio ? 'audio' : '', s.kinds.file ? 'files' : '', 'text docs (local)'].filter(Boolean).join(' · '));
   if (s.caps?.limits?.max_images) mkRow('Image cap per message', String(s.caps.limits.max_images));
   if (lastFailure) {
     const f = el('div', 'zk-row');
@@ -759,6 +862,36 @@ function buildHarness(urlInput: HTMLInputElement): HTMLElement {
   routeLine.append(slot, why);
   const warn = el('div', 'zk-harness-warn');
   warn.style.display = 'none';
+
+  // Editable proxy URL path + presets straight from the bridge routing table
+  // (README: /v1, /deepseek/v1, /xiaomi/v1, /custom1/v1, ...). Nothing here
+  // changes the saved proxy config.
+  const editor = el('div', 'zk-harness-editor');
+  const field = el('label', 'zk-harness-field');
+  const labelRow = el('span', 'zk-harness-label');
+  labelRow.append(el('span', '', 'Proxy URL path'));
+  const reset = document.createElement('button') as HTMLButtonElement;
+  reset.type = 'button';
+  reset.className = 'zk-harness-reset';
+  reset.textContent = 'reset';
+  reset.title = 'Use the path from the Proxy URL field above';
+  reset.hidden = true;
+  labelRow.append(reset);
+  const pathInput = document.createElement('input') as HTMLInputElement;
+  pathInput.type = 'text';
+  pathInput.className = 'zk-input zk-harness-path';
+  pathInput.spellcheck = false;
+  pathInput.setAttribute('autocomplete', 'off');
+  pathInput.setAttribute('aria-label', 'Proxy URL path to preview');
+  pathInput.title = 'Type any path or pick a route preset. Preview-only: it does not edit your saved proxy.';
+  const listId = 'zk-harness-paths-' + uid();
+  const datalist = document.createElement('datalist');
+  datalist.id = listId;
+  pathInput.setAttribute('list', listId);
+  field.append(labelRow, pathInput, datalist);
+  const presetsRow = el('div', 'zk-harness-presets');
+  editor.append(field, presetsRow);
+
   const actions = el('div', 'zk-harness-actions');
   const refresh = button('Check route', { icon: 'retry', kind: 'ghost', onClick: () => previewNow() });
   const test = button('Test through bridge', { icon: 'check', kind: 'ghost', onClick: () => runTest() });
@@ -766,24 +899,102 @@ function buildHarness(urlInput: HTMLInputElement): HTMLElement {
   const out = el('div', 'zk-harness-out');
   out.style.display = 'none';
   actions.append(refresh, test);
-  const note = el('div', 'zk-small zk-muted', 'Test sends one tiny real request through the bridge (costs a few tokens).');
-  box.append(head, routeLine, warn, actions, note, out);
+  const note = el('div', 'zk-small zk-muted', 'Path edits are preview-only (your proxy URL is unchanged). Test sends one tiny real request through the bridge (costs a few tokens).');
+  box.append(head, routeLine, warn, editor, actions, note, out);
 
   const modelInput = () => $('#proxy-model') as HTMLInputElement | null;
   const keyInput = () => $('#proxy-key') as HTMLInputElement | null;
-  const pathOf = (): string => {
-    const raw = (urlInput.value || '').trim();
-    if (!raw) return '/v1/chat/completions';
-    try {
-      const u = new URL(raw, location.href);
-      let p = u.pathname || '/v1';
-      if (!/\/chat\/completions$/.test(p)) p = p.replace(/\/+$/, '') + '/chat/completions';
-      return p;
-    } catch { return '/v1/chat/completions'; }
-  };
+  let dirty = false;
   let timer = 0;
+
+  const livePath = (): string => {
+    const raw = (urlInput.value || '').trim();
+    if (!raw) return '/';
+    try { return new URL(raw, location.href).pathname || '/'; } catch { return '/'; }
+  };
+  const normPath = (raw: string): string => {
+    let p = String(raw || '').trim();
+    if (!p) return '/';
+    if (/^https?:\/\//i.test(p)) { try { p = new URL(p).pathname || '/'; } catch { /* keep text */ } }
+    if (!p.startsWith('/')) p = '/' + p;
+    return p;
+  };
+  const effectivePath = (): string => normPath(pathInput.value);
+  const markDirty = (): void => {
+    dirty = pathInput.value.trim() !== livePath();
+    reset.hidden = !dirty;
+  };
+  const syncPresets = (): void => {
+    const presets: { value: string; label: string }[] = [{ value: '/v1', label: 'default (OpenCode Go)' }];
+    const slots = get().caps?.slots;
+    if (Array.isArray(slots) && slots.length) {
+      for (const s of slots) {
+        const primary = Array.isArray(s?.paths) ? String(s.paths[0] || '') : '';
+        if (!primary) continue;
+        presets.push({
+          value: primary.replace(/\/+$/, '') + '/v1',
+          label: `${s?.label || s?.name || 'provider'} · ${s?.name || ''}`.trim(),
+        });
+      }
+    } else {
+      // Older bridge without the slots table: the built-in routing table.
+      presets.push(
+        { value: '/zen/go/v1', label: 'OpenCode Go · opencode' },
+        { value: '/hemmingway/v1', label: 'Hemmingway · hemmingway' },
+        { value: '/deepseek/v1', label: 'DeepSeek · deepseek' },
+        { value: '/xiaomi/v1', label: 'Xiaomi MiMo · xiaomi' },
+      );
+    }
+    const seen = new Set<string>();
+    datalist.textContent = '';
+    presetsRow.textContent = '';
+    for (const p of presets) {
+      if (seen.has(p.value)) continue;
+      seen.add(p.value);
+      const opt = document.createElement('option');
+      opt.value = p.value;
+      opt.label = p.label;
+      opt.textContent = p.label;
+      datalist.appendChild(opt);
+
+      const chip = document.createElement('button') as HTMLButtonElement;
+      chip.type = 'button';
+      chip.className = 'zk-harness-preset';
+      chip.textContent = p.value;
+      chip.title = p.label + ' — preview this path';
+      chip.setAttribute('aria-label', 'Preview proxy path ' + p.value + ' (' + p.label + ')');
+      chip.dataset.path = p.value;
+      chip.addEventListener('click', () => {
+        pathInput.value = p.value;
+        markDirty();
+        updatePresetActive();
+        previewNow();
+      });
+      presetsRow.appendChild(chip);
+    }
+    updatePresetActive();
+  };
+  const updatePresetActive = (): void => {
+    const current = normPath(pathInput.value);
+    for (const chip of Array.from(presetsRow.querySelectorAll('.zk-harness-preset')) as HTMLButtonElement[]) {
+      chip.dataset.active = chip.dataset.path === current ? '1' : '0';
+    }
+  };
+
   const schedulePreview = () => { window.clearTimeout(timer); timer = window.setTimeout(previewNow, 420); };
-  urlInput.addEventListener('input', schedulePreview);
+  pathInput.addEventListener('input', () => { markDirty(); updatePresetActive(); schedulePreview(); });
+  pathInput.addEventListener('focus', syncPresets);
+  reset.addEventListener('click', () => {
+    pathInput.value = livePath();
+    dirty = false;
+    reset.hidden = true;
+    updatePresetActive();
+    previewNow();
+  });
+  urlInput.addEventListener('input', () => {
+    if (!dirty) pathInput.value = livePath();
+    schedulePreview();
+  });
   modelInput()?.addEventListener('input', schedulePreview);
   keyInput()?.addEventListener('input', schedulePreview);
   const observer = new MutationObserver(() => {
@@ -804,16 +1015,18 @@ function buildHarness(urlInput: HTMLInputElement): HTMLElement {
       why.textContent = 'not a Zen bridge URL';
       warn.style.display = 'flex';
       const msg = 'Route preview only applies when this proxy URL points at the Zen bridge. Save it first, or use the bridge URL JanitorAI is already configured with.';
-      warn.innerHTML = svgIcon('warn', 13) + '<span>' + msg + '</span>';
+      warn.innerHTML = svgIcon('warn', 13) + '<span>' + escapeHtml(msg) + '</span>';
       warn.title = msg;
       return;
     }
     slot.textContent = '…'; why.textContent = 'checking';
     const key = keyInput()?.value || '';
-    const d = await routePreview({ path: pathOf(), model: modelInput()?.value || '', authorization: key ? (/^bearer\s/i.test(key) ? key : 'Bearer ' + key) : '' });
+    const p = effectivePath();
+    const d = await routePreview({ path: p, model: modelInput()?.value || '', authorization: key ? (/^bearer\s/i.test(key) ? key : 'Bearer ' + key) : '' });
     if (!d) { slot.textContent = '?'; why.textContent = 'bridge did not answer the preview'; return; }
     slot.textContent = d.slot || 'no route';
     why.textContent = d.reason || '';
+    why.title = 'POST ' + p + (d.upstream_suffix ? ' → upstream ' + d.upstream_suffix : '');
     if (d.warnings && d.warnings.length) {
       const msg = d.warnings.join(' ');
       warn.style.display = 'flex';
@@ -826,7 +1039,7 @@ function buildHarness(urlInput: HTMLInputElement): HTMLElement {
     out.style.display = 'block';
     out.textContent = 'Testing through the bridge…';
     const key = keyInput()?.value || '';
-    const res = await testChat({ path: pathOf(), key, model: modelInput()?.value || '' });
+    const res = await testChat({ path: effectivePath(), key, model: modelInput()?.value || '' });
     if (!res) { out.textContent = 'Bridge unreachable or not configured.'; return; }
     const slotH = res.headers['x-zen-slot'] || '';
     const reasonH = res.headers['x-zen-route-reason'] || '';
@@ -835,6 +1048,8 @@ function buildHarness(urlInput: HTMLInputElement): HTMLElement {
     out.textContent = `HTTP ${res.status}${slotH ? ' · slot ' + slotH : ''}${reasonH ? ' · ' + reasonH : ''}${msg ? '\n' + msg : ''}`;
   }
 
+  syncPresets();
+  pathInput.value = livePath();
   schedulePreview();
   return box;
 }

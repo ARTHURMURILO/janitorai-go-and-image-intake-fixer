@@ -12,7 +12,7 @@ The owner green-lit the plan and asked for an autonomous run. Progress against i
 |---|---|---|
 | **P0 — 401 fix + diagnostics** | **done** | bridge 2.10/2.11 deployed live on server-arthur; model routing off by default; route reasons/model/key-fp in logs + headers; redacted error body ring buffer; `/debug/*`, `/capabilities`, `/route/preview`; `test_routing.py`. See `exploration/live-server-401.md`. |
 | **P1 — JanitorKit composer-first UI** | **done (built + mock-verified)** | TypeScript/esbuild bundle, composer attach/Zen buttons, chips, attachment tray (image/lightbox, playable audio, file cards, dead-link restore), model-editor route harness, quick sheet, capability-driven kinds, light/dark tokens, a11y modal, 10 jsdom tests, real-browser mock checks. Awaiting live-site verification by the owner + release push to the userscript channel. |
-| **P2 — Rust companion** | **done + cut over** | `zen` 3.0.0 (axum/tokio/reqwest/image) replaces Flask behind the tunnel: parity contract + golden corpus (99/99 duel checks), 143 tests, image + opt-in audio/file intake, flat-store sha256 dedupe, redacted diagnostics, owner-gated `/debug/*`, loopback control panel (99/100 UI audit), `doctor`/`migrate-store`/`check-config` CLI. Python 2.11 remains as the rollback path (`deploy/server/rollback-python.sh`). Follow-ups: full CAS/ETag, richer panel, parallel intake fetches. |
+| **P2 — Rust companion** | **done + cut over** | `zen` 3.0.2 (axum/tokio/reqwest/image) replaces Flask behind the tunnel: parity contract + golden corpus (99/99 duel checks), 152 tests, image + opt-in audio/file intake, flat-store sha256 dedupe, redacted diagnostics, owner-gated `/debug/*`, loopback control panel (99/100 UI audit), `doctor`/`migrate-store`/`check-config` CLI, SubQ/InferX provider quirk profiles. Python 2.13 remains as the rollback path (`deploy/server/rollback-python.sh`). Follow-ups: full CAS/ETag, richer panel, parallel intake fetches. |
 | **P3 — mapping framework** | **partial (as planned)** | production-bundle extractor (`tools/probe/extract_bundle.py`) + real DOM/API maps (`docs/jai/`) + JanitorKit page-map capture. A live chat-page capture was attempted via an authorized cloned browser session and was blocked by Cloudflare on chat routes (documented in `docs/jai/CAPTURE.md`); it should be done from the user's normal browser when they are back. |
 | **P4/P5 — multimodal polish, agent** | **foundations only** | bridge 2.11 multimodal intake is opt-in and capability-advertised; rendering already supports audio/files; the agent stays future work (human-in-the-loop design in `docs/ARCHITECTURE.md` §8). |
 
@@ -21,7 +21,7 @@ opt-in per bridge (`MEDIA_AUDIO`/`MEDIA_FILES`) because support is per-model; me
 upload support ship ahead of provider-side enablement; the userscript keeps the 1.x Tampermonkey
 name/namespace so the update replaces the old install; the Rust admin panel stays loopback-only;
 artifact names (`janitorai-zen.user.js` next to the legacy script) and versions bridge 2.11 /
-JanitorKit 2.0.0 are provisional. System overview: `docs/ARCHITECTURE.md`.
+JanitorKit 2.0.1 are provisional. System overview: `docs/ARCHITECTURE.md`.
 
 Deep-dive companions (all in this folder):
 
@@ -85,7 +85,7 @@ JanitorAI page (React SPA, Cloudflare, text-only chat)
   │  chat completions (text + markdown links) through the configured proxy origin
   ▼
 zen-cors-proxy.py  (Flask, ~1.5k lines, single process, tmux on server-arthur)
-  ├─ route slots: /v1 (OpenCode Go), /deepseek, /hemmingway, /xiaomi, /custom1, /custom2
+  ├─ route slots: /v1 (OpenCode Go), /deepseek, /hemmingway, /xiaomi, /subq, /inferx, /custom1, /custom2
   ├─ intake: regex image links → fetch (SSRF-gated) → downscale/base64 → image_url parts
   ├─ image store: POST /img/upload, GET /img/<id>.<ext>, flat dir, 2 GiB quota, mtime eviction
   ├─ auth: open store by default; opt-in upload token + TOFU owner key + 12 h IP binding
@@ -479,7 +479,7 @@ upstream body; we have one sanitized DOM/network capture.
 
 Build/TS scaffolding; port renderer, attach, discovery, settings as modules behind flags; landmark
 registry seeded from P0 capture; composer attach button + chips + paste/drop; quick sheet; theme
-tokens; a11y; fixture tests; floating fallback; release 2.0.0.
+tokens; a11y; fixture tests; floating fallback; release 2.0.1 (editable route harness, inline text docs).
 
 **Gate:** parity checklist passes; attach works from the composer on desktop and mobile; floating
 cluster does not appear on the happy path; jsdom + new tests green; easy rollback by reinstalling

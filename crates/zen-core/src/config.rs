@@ -11,12 +11,16 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-pub const VERSION: &str = "3.0.1";
+pub const VERSION: &str = "3.0.2";
 
 pub const DEFAULT_OPENCODE_URL: &str = "https://opencode.ai/zen/go/v1";
 pub const DEFAULT_HEMMINGWAY_URL: &str = "https://hemmingway.io/v1";
 pub const DEFAULT_DEEPSEEK_URL: &str = "https://api.deepseek.com/v1";
 pub const DEFAULT_XIAOMI_URL: &str = "https://api.xiaomimimo.com/v1";
+pub const DEFAULT_SUBQ_URL: &str = "https://api.subq.ai/v1";
+/// InferX serves tenant-scoped URLs (copy from the Console); the public
+/// shared-endpoint form documented by their SDK examples is the default.
+pub const DEFAULT_INFERX_URL: &str = "https://model.inferx.net/endpoints/v1";
 
 /// A route slot: one provider configuration.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -33,6 +37,9 @@ pub struct SlotConfig {
     pub model_prefixes: Vec<String>,
     /// Whether to inject OpenCode's `x-opencode-session` header.
     pub session_header: bool,
+    /// Optional provider quirk profile applied to chat request bodies before
+    /// forwarding: `subq` or `inferx` (see `compat.rs`).
+    pub compat: Option<String>,
 }
 
 /// How `POST /img/upload` authentication behaves.
@@ -220,6 +227,7 @@ impl Config {
             paths: vec!["/zen/go".to_string(), "/zen".to_string()],
             model_prefixes: vec![],
             session_header: opencode_base.contains("opencode"),
+            compat: None,
         }];
         let mut push_builtin = |name: &str,
                                 env_name: &str,
@@ -228,7 +236,8 @@ impl Config {
                                 key_prefix: Option<&str>,
                                 paths: &[&str],
                                 models: &[&str],
-                                ua_suffix: Option<&str>| {
+                                ua_suffix: Option<&str>,
+                                compat: Option<&str>| {
             let base = slot_base(lookup_env(&lookup, env_name).as_deref(), default);
             if base.is_empty() {
                 return;
@@ -245,6 +254,7 @@ impl Config {
                 paths: paths.iter().map(|p| p.to_string()).collect(),
                 model_prefixes: models.iter().map(|p| p.to_string()).collect(),
                 session_header: false,
+                compat: compat.map(|s| s.to_string()),
             });
         };
         push_builtin(
@@ -256,6 +266,7 @@ impl Config {
             &["/hemmingway", "/hw"],
             &["hemmingway"],
             Some("Hemmingway-Compatible"),
+            None,
         );
         push_builtin(
             "deepseek",
@@ -266,6 +277,7 @@ impl Config {
             &["/deepseek", "/ds"],
             &["deepseek"],
             Some("DeepSeek-Compatible"),
+            None,
         );
         push_builtin(
             "xiaomi",
@@ -276,6 +288,29 @@ impl Config {
             &["/xiaomi", "/mimo"],
             &["mimo", "xiaomi"],
             Some("Xiaomi-MiMo-Compatible"),
+            None,
+        );
+        push_builtin(
+            "subq",
+            "SUBQ_URL",
+            DEFAULT_SUBQ_URL,
+            "SubQ",
+            None,
+            &["/subq", "/sq"],
+            &["subq"],
+            None,
+            Some("subq"),
+        );
+        push_builtin(
+            "inferx",
+            "INFERX_URL",
+            DEFAULT_INFERX_URL,
+            "InferX",
+            None,
+            &["/inferx", "/ix"],
+            &[],
+            None,
+            Some("inferx"),
         );
 
         // Custom slots only exist when their URL is set: an unset slot is an
@@ -301,6 +336,7 @@ impl Config {
                 paths: vec![path.to_string(), short.to_string()],
                 model_prefixes: vec![],
                 session_header: false,
+                compat: None,
             });
         }
 
@@ -512,7 +548,21 @@ mod tests {
         assert_eq!(c.port, 8081);
         assert_eq!(c.default_provider, "opencode");
         let names: Vec<&str> = c.upstreams.iter().map(|s| s.name.as_str()).collect();
-        assert_eq!(names, vec!["opencode", "hemmingway", "deepseek", "xiaomi"]);
+        assert_eq!(
+            names,
+            vec![
+                "opencode",
+                "hemmingway",
+                "deepseek",
+                "xiaomi",
+                "subq",
+                "inferx"
+            ]
+        );
+        assert_eq!(c.slot("subq").unwrap().compat.as_deref(), Some("subq"));
+        assert_eq!(c.slot("inferx").unwrap().compat.as_deref(), Some("inferx"));
+        assert_eq!(c.slot("subq").unwrap().base, DEFAULT_SUBQ_URL);
+        assert_eq!(c.slot("inferx").unwrap().base, DEFAULT_INFERX_URL);
         assert_eq!(c.slot("opencode").unwrap().base, DEFAULT_OPENCODE_URL);
         assert!(c.slot("opencode").unwrap().session_header);
         assert_eq!(
