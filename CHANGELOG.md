@@ -1,5 +1,23 @@
 # Changelog
 
+## Zen companion 3.0.0 (Rust) — 2026-12-02
+
+- **Cut over on the live server**: the tunnel now points at the Rust `zen` companion
+  (`crates/`, one binary) instead of Flask. Same wire contract (`docs/protocol/bridge-v3.md`),
+  verified with a golden corpus recorded from the Python bridge (`tests/duel`, 99/99 checks) and
+  143 Rust tests; `~/zen/rollback-python.sh` restores the Python 2.11 bridge in one command.
+- axum/tokio/reqwest streaming passthrough, route decisions with reasons, redacted diagnostics
+  ring + `/debug/*`, owner-gated admin plane, `zen doctor` / `migrate-store` / `check-config`.
+- Image intake parity (4-cap, dedupe, SSRF, downscale without upscaling) plus opt-in multimodal
+  parts (`ZEN_MEDIA_AUDIO`, `ZEN_MEDIA_FILES`; `MEDIA_*` aliases); sha256 store dedupe across
+  existing files (verified: an upload of an existing image's bytes reuses the existing URL,
+  including the 9 duplicate groups already in the store).
+- Embedded control panel (loopback `127.0.0.1:8082/control`): overview, request inspector with
+  route reason/model/key fingerprint/hints, config + warnings, doctor, store/dedupe stats.
+  Desktop UI audit 99/100, mobile overflow fixed (99/100).
+- The Python bridge remains in the repo as the reference/rollback; 2.11 added the same opt-in
+  multimodal intake.
+
 ## Bridge 2.11 — 2026-12-02
 
 - **Multimodal intake (opt-in):** `[audio](url)`/`[audio:name](url)` and `[file:name.pdf](url)`/

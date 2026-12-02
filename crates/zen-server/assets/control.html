@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zen · control</title>
+<link rel="stylesheet" href="/control/app.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="dot"></span> JanitorAI <strong>Zen</strong> <span class="muted" id="version">v…</span></div>
+  <div class="meta">
+    <span id="uptime" class="muted">uptime —</span>
+    <span id="gate" class="badge" hidden>token</span>
+    <button id="refresh" class="ghost" title="Refresh">↻ Refresh</button>
+  </div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button class="tab active" data-tab="overview" role="tab">Overview</button>
+  <button class="tab" data-tab="requests" role="tab">Requests</button>
+  <button class="tab" data-tab="config" role="tab">Config</button>
+  <button class="tab" data-tab="doctor" role="tab">Doctor</button>
+  <button class="tab" data-tab="store" role="tab">Store</button>
+</nav>
+
+<main>
+  <section id="tab-overview" class="panel active">
+    <div class="cards">
+      <article class="card"><h2>Status</h2><div id="ov-status" class="kv"></div></article>
+      <article class="card"><h2>Store</h2><div id="ov-store" class="kv"></div></article>
+      <article class="card"><h2>Requests</h2><div id="ov-requests" class="kv"></div></article>
+      <article class="card wide"><h2>Slots</h2><div id="ov-slots" class="chips"></div></article>
+      <article class="card wide"><h2>Warnings</h2><ul id="ov-warnings" class="warnings"></ul></article>
+    </div>
+  </section>
+
+  <section id="tab-requests" class="panel">
+    <div class="toolbar">
+      <label class="check"><input type="checkbox" id="req-errors"> errors only</label>
+      <label class="check">last <select id="req-n"><option>20</option><option selected>50</option><option>100</option><option>200</option></select></label>
+    </div>
+    <div class="split">
+      <div class="tablewrap">
+        <table class="table" id="req-table">
+          <thead><tr><th>time</th><th>method</th><th>path</th><th>slot</th><th>reason</th><th>status</th><th>ms</th><th>req id</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <aside class="detail" id="req-detail"><p class="muted">Select a request to inspect the exchange.</p></aside>
+    </div>
+  </section>
+
+  <section id="tab-config" class="panel">
+    <h2>Effective flags</h2>
+    <div id="cfg-flags" class="kv grid"></div>
+    <h2>Routes</h2>
+    <div class="tablewrap">
+      <table class="table" id="cfg-routes">
+        <thead><tr><th>slot</th><th>base</th><th>aliases</th><th>session hdr</th><th>key prefix</th><th>model prefixes</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <h2>Warnings</h2>
+    <ul id="cfg-warnings" class="warnings"></ul>
+  </section>
+
+  <section id="tab-doctor" class="panel">
+    <div class="toolbar">
+      <button id="run-doctor" class="primary">Run local checks</button>
+      <span class="muted">Local checks only: config, store, transform, routing. Provider probes: <code>zen doctor --key …</code></span>
+    </div>
+    <div id="doctor-summary" class="summary"></div>
+    <div class="tablewrap">
+      <table class="table" id="doctor-table">
+        <thead><tr><th>check</th><th>result</th><th>detail</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="tab-store" class="panel">
+    <div class="cards">
+      <article class="card"><h2>Usage</h2><div id="st-usage" class="kv"></div><div class="bar"><span id="st-bar"></span></div></article>
+    </div>
+    <h2>Recent images</h2>
+    <div id="st-images" class="gallery"></div>
+  </section>
+</main>
+
+<footer class="foot muted">Zen control plane · loopback only · no CORS · read-only API</footer>
+<script src="/control/app.js"></script>
+</body>
+</html>

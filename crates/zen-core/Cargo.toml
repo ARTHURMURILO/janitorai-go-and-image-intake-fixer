@@ -1,0 +1,33 @@
+[package]
+name = "zen-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Zen companion core: config, routing, headers/session, intake/media, store, diagnostics"
+
+[dependencies]
+base64.workspace = true
+bytes.workspace = true
+futures.workspace = true
+http.workspace = true
+image.workspace = true
+mime_guess.workspace = true
+parking_lot.workspace = true
+regex.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+uuid.workspace = true
+walkdir.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+tempfile.workspace = true
+http-body-util.workspace = true
+tower.workspace = true

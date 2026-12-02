@@ -1,8 +1,9 @@
 # bridge-v3 — frozen HTTP contract for the Rust `zen` companion
 
-**Status:** frozen for v3.0.0. Reference implementation: `zen-cors-proxy.py` v2.10 (legacy
-Python bridge) + the Rust workspace under `crates/`. This document is the contract the Rust
-rewrite ports and the behavioral tests (`cargo test --workspace`) pin.
+**Status:** frozen for v3.0.0. Reference implementation: the legacy Python bridge
+(`zen-cors-proxy.py`, v2.10 contract; the working tree at recording time reports v2.11) + the
+Rust workspace under `crates/`. This document is the contract the Rust rewrite ports and the
+behavioral tests (`cargo test --workspace`) pin.
 
 - Version: `3.0.0` (`/healthz` → `{"ok":true,"v":"3.0.0"}`).
 - Public listener: `0.0.0.0:8081` (`PORT`, `ZEN_BIND`); one tunnel origin serves every API.
@@ -40,6 +41,10 @@ All values are read from the process environment at startup (no config file in v
 | `IMAGE_INTAKE_MAX_PIXELS` | `50000000` | decode guard (2× refuses decode) |
 | `IMAGE_INTAKE_HOSTS` | empty = all | comma host allowlist (bare hostnames) |
 | `IMAGE_INTAKE_CACHE` | `128` | LRU data-URL entries |
+| `ZEN_MEDIA_AUDIO` | `0` | **opt-in** audio links (`[audio](url)`) → `input_audio` parts (wav/mp3 only, no transcoding); `MEDIA_AUDIO` is accepted as an alias |
+| `ZEN_MEDIA_FILES` | `0` | **opt-in** file links (`[file](url)`, `[file:name.pdf](url)`) → `file` parts (PDF/text only, no extraction); `MEDIA_FILES` is accepted as an alias |
+| `ZEN_MEDIA_MAX_AUDIO` | `1` | max audio parts per request |
+| `ZEN_MEDIA_MAX_FILES` | `2` | max file parts per request |
 | `IMAGE_DIR` | `~/Documents/zen-images` | flat image store |
 | `IMAGE_DIR_MAX_BYTES` | `2 GiB` | store quota, oldest-first eviction (0 = unlimited) |
 | `IMAGE_PUBLIC_HOST` | unset | public base for upload URLs; enables loopback self-fetch |
@@ -112,7 +117,8 @@ Flask's HTML 405); catch-all paths accept GET/POST/PUT/DELETE/PATCH and auto-HEA
   "features": {"images": true, "audio": false, "files": false, "video": false,
                "model_routing": false, "error_enrich": true,
                "diagnostics": true, "route_preview": true},
-  "limits": {"max_images": 4, "max_dim": 1568, "max_image_bytes": 12582912, "last_n": 0},
+  "limits": {"max_images": 4, "max_dim": 1568, "max_image_bytes": 12582912,
+             "last_n": 0, "max_audio": 1, "max_files": 2},
   "store": {"open": true}
 }
 ```
@@ -289,6 +295,33 @@ undecoded. Output part shape:
 when text remains. Only attached URLs are stripped from the text: failed fetches leave their link
 visible. Non-image 200 bodies are rejected (`link kept`) instead of being embedded as JPEGs.
 
+### 6.1 Multimedia v1 (opt-in, conservative)
+
+Behind `ZEN_MEDIA_AUDIO=1` / `ZEN_MEDIA_FILES=1` (both default **off**), additional link
+forms are recognised in `user`/`assistant` text (images above are unchanged):
+
+```
+[audio](https://host/voice.wav)          # -> {"type":"input_audio","input_audio":{"data":"<b64>","format":"wav"}}
+[audio](https://host/song.mp3)           # -> ... "format":"mp3"
+[file:report.pdf](https://host/r.pdf)    # -> {"type":"file","file":{"filename":"report.pdf","file_data":"<b64>"}}
+[file](https://host/notes.txt)           # filename from URL basename
+[video](https://host/clip.mp4)           # link-only in v1 (never converted)
+```
+
+Rules:
+- Ordinary `[label](url)` links are never hijacked; only the keyword forms are media.
+- Bytes are sniffed: audio requires a WAV (`RIFF….WAVE`) or MP3 (`ID3`/frame sync) container;
+  files require `%PDF-` or valid mostly-UTF-8 text. Mismatches/unknown binaries stay as text.
+- No transcoding, no in-process PDF parsing in v1; the same SSRF/redirect/byte guards as images
+  apply (`IMAGE_INTAKE_MAX_BYTES` is the per-media cap).
+- Budgets: images per `IMAGE_INTAKE_MAX_IMAGES`; audio per `ZEN_MEDIA_MAX_AUDIO` (1);
+  files per `ZEN_MEDIA_MAX_FILES` (2). Dedupe and newest-first planning are shared with images.
+- Unsupported/disabled/failed refs stay visible; only converted URLs are stripped. Skip reasons
+  are aggregated as `kind=count(reason)` (e.g. `file=1(disabled)`) in the `X-Zen-Intake-Skipped`
+  response header and in the ring entry's `intake_skipped` array.
+- `/capabilities` advertises `features.audio` / `features.files` and `limits.max_audio` /
+  `limits.max_files`, so the userscript can unlock chips only when the bridge supports them.
+
 ---
 
 ## 7. Diagnostics
@@ -296,7 +329,8 @@ visible. Non-image 200 bodies are rejected (`link kept`) instead of being embedd
 ### 7.1 Response headers (all proxied responses; exposed via CORS)
 
 `X-Zen-Request-Id`, `X-Zen-Slot`, `X-Zen-Route-Reason`, `X-Zen-Key-Fp`, `X-Zen-Upstream-Status`
-(`X-Zen-Key-Fp: none` when no `Authorization`). CORS `Access-Control-Expose-Headers` includes these.
+(`X-Zen-Key-Fp: none` when no `Authorization`), plus `X-Zen-Intake-Skipped` when intake skipped
+media (`audio=1(disabled), file=1(unsupported-type)`). CORS `Access-Control-Expose-Headers` includes these.
 Key fingerprint = first 8 hex of `sha256(bearer token)`, never the key.
 
 ### 7.2 Ring buffer + endpoints (owner-only)
@@ -344,6 +378,14 @@ serves bytes with the sidecar MIME (extension fallback), `Cache-Control: public,
 immutable`, `X-Content-Type-Options: nosniff`, **no CORS**, no ETag (documented gap).
 Quota `IMAGE_DIR_MAX_BYTES` counts sidecars and evicts oldest-by-mtime until under the cap.
 
+**Content-addressed dedupe (v3.0):** `sha256(bytes)` is the blob identity. A repeated upload
+(including files created by the Python bridge) returns the **existing alias** — same
+`/img/<name>` URL, no duplicate file written. The hash→alias index is persisted at
+`<IMAGE_DIR>/.zen-dedupe-index.json` (dotfile: never served, excluded from quota accounting),
+rebuilt by scanning the store when absent/incomplete, and exposed as
+`{"hits": n, "saved_bytes": n, "indexed_blobs": n}` in `GET /api/store`. Upload responses add
+`"deduped": true|false`; `zen migrate-store --apply` rebuilds the index.
+
 ### 8.3 `GET /img/token`
 
 Open store (default): `200 {"ok":true,"token":"","auth":"disabled"}`, no CORS.
@@ -367,7 +409,8 @@ Requests, Config, Doctor, Store. JSON API (same-origin; no CORS; `X-Frame-Option
 | `/api/requests?n=&errors=` | GET | same ring shape as `/debug/last` |
 | `/api/requests/<req_id>` | GET | one entry |
 | `/api/config` | GET | effective config + route map + warnings (no secrets) |
-| `/api/store` | GET | counts/quota/recent images |
+| `/api/store` | GET | counts/quota/recent images + dedupe stats |
+| `/api/captures` | GET | empty capture vault placeholder (v3.0) |
 | `/api/doctor` | GET | last local doctor run (`{"ok":true,"last":…}`) |
 | `/api/doctor` | POST | run local checks (config/store/transform/routing/SSRF/preview) — requires header `X-Zen-Admin: 1` (CSRF guard) |
 | `/api/stats` | GET | request totals + per-slot counts from the ring |
@@ -387,8 +430,9 @@ it, non-loopback peers are refused. The UI reads `?token=` once and keeps it in 
   classified as `ok / auth-401 / entitlement-403 / not-found-404 / waf-html / http-other / dns /
   tls / timeout / connection`. Exit 2 if any check fails; `--json` mirrors the admin report.
 - `zen migrate-store [--dry-run] [--prune-sidecars] [--apply] [--json]` — verify the flat store
-  (counts, invalid names, sha256 duplicate groups, reclaimable bytes, orphan sidecars); v3 keeps the
-  flat layout, so this is verification/cleanup, not a CAS migration.
+  (counts, invalid names, sha256 duplicate groups, reclaimable bytes, orphan sidecars) and, with
+  `--apply`, rebuilds the dedupe index; v3 keeps the flat layout, so this is verification/cleanup,
+  not a CAS migration.
 
 ---
 
@@ -413,6 +457,8 @@ it, non-loopback peers are refused. The UI reads `?token=` once and keeps it in 
 11. **Admin plane** is a separate listener with an embedded panel; Python had none.
 12. **Username/UA tag** default is `janitorai-bridge/3.0.0` (instead of `2.10`), otherwise identical
     shape rules.
+18. **Multimodal v1** adds opt-in audio/file parts, `X-Zen-Intake-Skipped` and capability flags;
+    audio/file budget caps and sniffing rules are v3 decisions (no transcode, no PDF extraction).
 13. **Method/path normalization**: routes take a leading-slash path; `%2F` stays encoded, so encoded
     traversal is a 404 (matching the security tests, not Werkzeug's decoding quirks).
 14. **HEAD on catch-all** is accepted (axum auto-HEAD on GET) where Flask returned 405; harmless.
@@ -425,13 +471,35 @@ it, non-loopback peers are refused. The UI reads `?token=` once and keeps it in 
 
 ---
 
-## 12. Parity gaps / future work (honest list)
+## 12. Test harnesses
+
+- `cargo test --workspace` — 143 tests: 116 `zen-core` unit tests (routing precedence/reasons,
+  `strip_api_prefix`, the model-routing-off 401 regression, preview warnings, key fingerprints,
+  enrichment text, header whitelist/UA/session, intake extraction/dedupe/caps + media parts and
+  skip reasons, SSRF classification, store dedupe/eviction, doctor checks, proxy engine) and 27
+  `zen-server` integration tests (healthz/capabilities/preview, buffered + SSE proxy against mock
+  upstreams, CORS preflight, 404 shape, upload JSON/multipart round-trip, owner-gate 404,
+  intake-after-routing with an injected fetcher, MissingSessionID retry, media flags/skips, store
+  dedupe, admin panel + JSON API + CSRF/token gates).
+- `tools/record_corpus.py` — hermetic golden-corpus recorder for the legacy Python bridge (Flask
+  `test_client`, scripted fake upstream, no network). Writes `tests/corpus/bridge-v2.10.json`.
+- `tests/duel/run_duel.py` — starts the Rust `zen` binary and a loopback scripted mock upstream,
+  replays the corpus and compares status, stable headers, normalized JSON bodies, bytes for images
+  and what the upstream saw. Current result: **99/99 checks passed, 1 case skipped** (the intake
+  case needs an injected fetcher; covered by Rust unit/integration tests instead). Intentional
+  deviations (JSON 413, honest HTML-error relabel, forward-refusal reason header) are encoded as
+  per-case rules rather than silently ignored.
+
+## 13. Parity gaps / future work (honest list)
 
 - Golden corpus + duel harness exist under `tools/` and `tests/duel/` but are not wired into CI and
   cover a subset (metadata, routing, 401 enrichment, store round-trip, 404/forward refusals).
 - Image encoder parity is structural (dimensions/MIME/alpha rules), not byte-identical to Pillow.
   EXIF orientation is ignored (parity), animated GIFs resize to a single frame (parity).
 - No response-body size cap for buffered upstream responses (Python had none either).
+- Audio/file capability caps are v1 heuristics (not a per-(base_url, model) capability registry);
+  providers that reject `input_audio`/`file` parts will 400 — keep the flags off unless the model
+  supports them. Video stays link-only.
 - No CAS dedupe/ETag/304; quota scan is still O(files) per upload (Python parity).
 - No parallel intake fetch, no per-request fetch deadline, no single-flight URL fetch.
 - No TLS-in-process, no graceful drain beyond axum's shutdown signal; tunnel is still external.

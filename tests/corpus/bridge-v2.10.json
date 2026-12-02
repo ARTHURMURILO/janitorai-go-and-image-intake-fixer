@@ -1,0 +1,581 @@
+{
+  "cases": [
+    {
+      "compare": "version",
+      "duel": "run",
+      "duel_ignore_body": false,
+      "ignore_headers": [],
+      "mock_upstream": [],
+      "name": "healthz",
+      "request": {
+        "body_b64": "",
+        "headers": {
+          "Authorization": "Bearer sk-testkey-123456",
+          "Content-Type": "application/json"
+        },
+        "method": "GET",
+        "path": "/healthz"
+      },
+      "response": {
+        "body_b64": "eyJvayI6IHRydWUsICJ2IjogIjIuMTEifQ==",
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "content-type": "application/json"
+        },
+        "status": 200
+      },
+      "upstream_seen": []
+    },
+    {
+      "compare": "subset",
+      "duel": "run",
+      "duel_ignore_body": false,
+      "ignore_headers": [],
+      "mock_upstream": [],
+      "name": "capabilities",
+      "request": {
+        "body_b64": "",
+        "headers": {
+          "Authorization": "Bearer sk-testkey-123456",
+          "Content-Type": "application/json"
+        },
+        "method": "GET",
+        "path": "/capabilities"
+      },
+      "response": {
+        "body_b64": "eyJvayI6IHRydWUsICJ2IjogIjIuMTEiLCAiZmVhdHVyZXMiOiB7ImltYWdlcyI6IHRydWUsICJhdWRpbyI6IGZhbHNlLCAiZmlsZXMiOiBmYWxzZSwgInZpZGVvIjogZmFsc2UsICJtb2RlbF9yb3V0aW5nIjogZmFsc2UsICJlcnJvcl9lbnJpY2giOiB0cnVlLCAiZGlhZ25vc3RpY3MiOiB0cnVlLCAicm91dGVfcHJldmlldyI6IHRydWV9LCAibGltaXRzIjogeyJtYXhfaW1hZ2VzIjogNCwgIm1heF9kaW0iOiAxNTY4LCAibWF4X2ltYWdlX2J5dGVzIjogMTI1ODI5MTIsICJtYXhfYXVkaW8iOiAxLCAibWF4X2ZpbGVzIjogMiwgImxhc3RfbiI6IDB9LCAic3RvcmUiOiB7Im9wZW4iOiB0cnVlfX0=",
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "content-type": "application/json"
+        },
+        "status": 200
+      },
+      "upstream_seen": []
+    },
+    {
+      "compare": "subset",
+      "duel": "run",
+      "duel_ignore_body": false,
+      "ignore_headers": [],
+      "mock_upstream": [],
+      "name": "root_info",
+      "request": {
+        "body_b64": "",
+        "headers": {
+          "Authorization": "Bearer sk-testkey-123456",
+          "Content-Type": "application/json"
+        },
+        "method": "GET",
+        "path": "/"
+      },
+      "response": {
+        "body_b64": "eyJzdGF0dXMiOiAib2siLCAicHJveHkiOiAiamFuaXRvcmFpLWJyaWRnZS8yLjExIiwgInVwc3RyZWFtcyI6IHsib3BlbmNvZGUiOiAiaHR0cDovL21vY2stdXBzdHJlYW0uaW52YWxpZC92MSIsICJoZW1taW5nd2F5IjogImh0dHA6Ly9tb2NrLXVwc3RyZWFtLmludmFsaWQvdjEiLCAiZGVlcHNlZWsiOiAiaHR0cDovL21vY2stdXBzdHJlYW0uaW52YWxpZC92MSIsICJ4aWFvbWkiOiAiaHR0cDovL21vY2stdXBzdHJlYW0uaW52YWxpZC92MSJ9LCAidXNhZ2UiOiAiUG9pbnQgSmFuaXRvckFJIGJhc2UgVVJMIGF0IC92MSAoZS5nLiBodHRwOi8vU0VSVkVSOjgwODEvdjEpIGFuZCBwYXN0ZSB0aGUgcHJvdmlkZXIncyBrZXkgXHUyMDE0IGl0IGlzIHJvdXRlZCBieSBrZXkgcHJlZml4LiIsICJlbmRwb2ludHMiOiBbIi92MS9tb2RlbHMiLCAiL3YxL2NoYXQvY29tcGxldGlvbnMiLCAiL2hlYWx0aHoiXX0=",
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "content-type": "application/json"
+        },
+        "status": 200
+      },
+      "upstream_seen": []
+    },
+    {
+      "compare": "json",
+      "duel": "run",
+      "duel_ignore_body": false,
+      "ignore_headers": [],
+      "mock_upstream": [],
+      "name": "route_preview_default",
+      "request": {
+        "body_b64": "eyJwYXRoIjogIi92MS9jaGF0L2NvbXBsZXRpb25zIiwgIm1vZGVsIjogIk1pTW8tVjIuNi1GbGFzaCIsICJhdXRob3JpemF0aW9uIjogIkJlYXJlciBzay10ZXN0a2V5LTEyMzQ1NiJ9",
+        "headers": {
+          "Authorization": "Bearer sk-testkey-123456",
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/route/preview"
+      },
+      "response": {
+        "body_b64": "eyJvayI6IHRydWUsICJwYXRoIjogIi92MS9jaGF0L2NvbXBsZXRpb25zIiwgIm1ldGhvZCI6ICJQT1NUIiwgInNsb3QiOiAib3BlbmNvZGUiLCAidXBzdHJlYW1fc3VmZml4IjogIi9jaGF0L2NvbXBsZXRpb25zIiwgInJlYXNvbiI6ICJkZWZhdWx0IiwgIm1vZGVsIjogIk1pTW8tVjIuNi1GbGFzaCIsICJzdHJlYW0iOiBmYWxzZSwgIm1lc3NhZ2VzIjogMSwgImtleV9mcCI6ICI3ZDlmZTdlNiIsICJtb2RlbF9yb3V0aW5nIjogZmFsc2UsICJtb2RlbF9wcmVmaXhfbWF0Y2giOiB7InNsb3QiOiAieGlhb21pIiwgInByZWZpeCI6ICJtaW1vIn0sICJ3YXJuaW5ncyI6IFsibW9kZWwgJ01pTW8tVjIuNi1GbGFzaCcgbWF0Y2hlcyB0aGUgJ3hpYW9taScgc2xvdCdzIG1vZGVsIHByZWZpeCAnbWltbycsIGJ1dCBtb2RlbC1uYW1lIHJvdXRpbmcgaXMgZGlzYWJsZWQ7IHRoaXMgcmVxdWVzdCBnb2VzIHRvICdvcGVuY29kZScuIFVzZSBhbiBleHBsaWNpdCBwYXRoIGxpa2UgL3hpYW9taS92MSBpZiB5b3UgbWVhbnQgJ3hpYW9taScuIl19",
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "content-type": "application/json"
+        },
+        "status": 200
+      },
+      "upstream_seen": []
+    },
+    {
+      "compare": "json+upstream",
+      "duel": "run",
+      "duel_ignore_body": false,
+      "ignore_headers": [],
+      "mock_upstream": [
+        {
+          "body_b64": "eyJjaG9pY2VzIjpbeyJtZXNzYWdlIjoib2sifV19",
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "status": 200
+        }
+      ],
+      "name": "proxy_buffered_success",
+      "request": {
+        "body_b64": "eyJtb2RlbCI6ICJtIiwgIm1lc3NhZ2VzIjogW3sicm9sZSI6ICJ1c2VyIiwgImNvbnRlbnQiOiAiaGkifV19",
+        "headers": {
+          "Authorization": "Bearer sk-testkey-123456",
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/v1/chat/completions"
+      },
+      "response": {
+        "body_b64": "eyJjaG9pY2VzIjpbeyJtZXNzYWdlIjoib2sifV19",
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "content-type": "text/html; charset=utf-8",
+          "x-zen-route-reason": "default",
+          "x-zen-slot": "opencode",
+          "x-zen-upstream-status": "200"
+        },
+        "status": 200
+      },
+      "upstream_seen": [
+        {
+          "body_b64": "eyJtb2RlbCI6ICJtIiwgIm1lc3NhZ2VzIjogW3sicm9sZSI6ICJ1c2VyIiwgImNvbnRlbnQiOiAiaGkifV19",
+          "headers": {
+            "authorization": "Bearer sk-testkey-123456",
+            "user-agent": "janitorai-bridge/2.11 (OpenCode-Go-Compatible) (via Werkzeug/3.1.9)"
+          },
+          "method": "POST",
+          "url": "http://mock-upstream.invalid/v1/chat/completions"
+        }
+      ]
+    },
+    {
+      "compare": "json+upstream",
+      "duel": "run",
+      "duel_ignore_body": false,
+      "ignore_headers": [],
+      "mock_upstream": [
+        {
+          "body_b64": "eyJlcnJvciI6IHsibWVzc2FnZSI6ICJJbnZhbGlkIGNyZWRlbnRpYWwiLCAidHlwZSI6ICJhdXRoZW50aWNhdGlvbl9lcnJvciJ9fQ==",
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "status": 401
+        }
+      ],
+      "name": "proxy_401_enriched",
+      "request": {
+        "body_b64": "eyJtb2RlbCI6ICJNaU1vLVYyLjYtRmxhc2giLCAibWVzc2FnZXMiOiBbeyJyb2xlIjogInVzZXIiLCAiY29udGVudCI6ICJoaSJ9XX0=",
+        "headers": {
+          "Authorization": "Bearer sk-testkey-123456",
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/v1/chat/completions"
+      },
+      "response": {
+        "body_b64": "eyJlcnJvciI6IHsibWVzc2FnZSI6ICJJbnZhbGlkIGNyZWRlbnRpYWwgIFt6ZW46IHJvdXRlZCB0byBvcGVuY29kZSBiZWNhdXNlIGRlZmF1bHQ7IG1vZGVsIE1pTW8tVjIuNi1GbGFzaDsgdXBzdHJlYW0gbW9jay11cHN0cmVhbS5pbnZhbGlkL3YxL2NoYXQvY29tcGxldGlvbnMgYW5zd2VyZWQgNDAxOyB1cHN0cmVhbSByZWplY3RlZCB0aGUgQVBJIGtleSAoaW52YWxpZC9leHBpcmVkIGtleSwgd3JvbmcgcHJvdmlkZXIgZm9yIHRoaXMga2V5LCBvciBhIGtleSB0eXBlIHRoZSBwbGFuIGRvZXMgbm90IGNvdmVyKSB8IHJlcSAwMDAyN2FiNzc2NWNdIiwgInR5cGUiOiAiYXV0aGVudGljYXRpb25fZXJyb3IifX0=",
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "content-type": "application/json",
+          "x-zen-route-reason": "default",
+          "x-zen-slot": "opencode",
+          "x-zen-upstream-status": "401"
+        },
+        "status": 401
+      },
+      "upstream_seen": [
+        {
+          "body_b64": "eyJtb2RlbCI6ICJNaU1vLVYyLjYtRmxhc2giLCAibWVzc2FnZXMiOiBbeyJyb2xlIjogInVzZXIiLCAiY29udGVudCI6ICJoaSJ9XX0=",
+          "headers": {
+            "authorization": "Bearer sk-testkey-123456",
+            "user-agent": "janitorai-bridge/2.11 (OpenCode-Go-Compatible) (via Werkzeug/3.1.9)"
+          },
+          "method": "POST",
+          "url": "http://mock-upstream.invalid/v1/chat/completions"
+        }
+      ]
+    },
+    {
+      "compare": "json+upstream",
+      "duel": "run",
+      "duel_ignore_body": true,
+      "ignore_headers": [],
+      "mock_upstream": [
+        {
+          "body_b64": "PGh0bWw+V0FGPC9odG1sPg==",
+          "headers": {
+            "Content-Type": "text/html"
+          },
+          "status": 401
+        }
+      ],
+      "name": "proxy_html_error",
+      "request": {
+        "body_b64": "eyJtb2RlbCI6ICJtIiwgIm1lc3NhZ2VzIjogW119",
+        "headers": {
+          "Authorization": "Bearer sk-testkey-123456",
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/v1/chat/completions"
+      },
+      "response": {
+        "body_b64": "PGh0bWw+V0FGPC9odG1sPg==",
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "content-type": "text/html; charset=utf-8",
+          "x-zen-route-reason": "default",
+          "x-zen-slot": "opencode",
+          "x-zen-upstream-status": "401"
+        },
+        "status": 401
+      },
+      "upstream_seen": [
+        {
+          "body_b64": "eyJtb2RlbCI6ICJtIiwgIm1lc3NhZ2VzIjogW119",
+          "headers": {
+            "authorization": "Bearer sk-testkey-123456",
+            "user-agent": "janitorai-bridge/2.11 (OpenCode-Go-Compatible) (via Werkzeug/3.1.9)"
+          },
+          "method": "POST",
+          "url": "http://mock-upstream.invalid/v1/chat/completions"
+        }
+      ]
+    },
+    {
+      "compare": "stream+upstream",
+      "duel": "run",
+      "duel_ignore_body": false,
+      "ignore_headers": [],
+      "mock_upstream": [
+        {
+          "chunks_b64": [
+            "ZGF0YTogYQoK",
+            "ZGF0YTogYgoK",
+            "ZGF0YTogW0RPTkVdCgo="
+          ],
+          "headers": {
+            "Content-Type": "text/event-stream"
+          },
+          "status": 200
+        }
+      ],
+      "name": "proxy_stream",
+      "request": {
+        "body_b64": "eyJtb2RlbCI6ICJtIiwgInN0cmVhbSI6IHRydWUsICJtZXNzYWdlcyI6IFtdfQ==",
+        "headers": {
+          "Accept": "text/event-stream",
+          "Authorization": "Bearer sk-testkey-123456",
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/v1/chat/completions"
+      },
+      "response": {
+        "body_b64": "ZGF0YTogYQoKZGF0YTogYgoKZGF0YTogW0RPTkVdCgo=",
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "content-type": "text/event-stream",
+          "x-zen-route-reason": "default",
+          "x-zen-slot": "opencode",
+          "x-zen-upstream-status": "200"
+        },
+        "status": 200
+      },
+      "upstream_seen": [
+        {
+          "body_b64": "eyJtb2RlbCI6ICJtIiwgInN0cmVhbSI6IHRydWUsICJtZXNzYWdlcyI6IFtdfQ==",
+          "headers": {
+            "authorization": "Bearer sk-testkey-123456",
+            "user-agent": "janitorai-bridge/2.11 (OpenCode-Go-Compatible) (via Werkzeug/3.1.9)"
+          },
+          "method": "POST",
+          "url": "http://mock-upstream.invalid/v1/chat/completions"
+        }
+      ]
+    },
+    {
+      "compare": "json",
+      "duel": "run",
+      "duel_ignore_body": false,
+      "ignore_headers": [],
+      "mock_upstream": [],
+      "name": "proxy_404_no_route",
+      "request": {
+        "body_b64": "eyJtb2RlbCI6ICJtIiwgIm1lc3NhZ2VzIjogW119",
+        "headers": {
+          "Authorization": "Bearer sk-testkey-123456",
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/not-an-api/chat/completions"
+      },
+      "response": {
+        "body_b64": "eyJlcnJvciI6IHsibWVzc2FnZSI6ICJOb3QgZm91bmQ6IC9ub3QtYW4tYXBpL2NoYXQvY29tcGxldGlvbnMuIFVzZSAvdjEvLi4uICIsICJ0eXBlIjogImludmFsaWRfcmVxdWVzdF9lcnJvciJ9fQ==",
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "content-type": "application/json",
+          "x-zen-route-reason": "no-route",
+          "x-zen-slot": ""
+        },
+        "status": 404
+      },
+      "upstream_seen": []
+    },
+    {
+      "compare": "json",
+      "duel": "run",
+      "duel_ignore_body": false,
+      "ignore_headers": [
+        "x-zen-route-reason",
+        "x-zen-slot"
+      ],
+      "mock_upstream": [],
+      "name": "proxy_forward_refused",
+      "request": {
+        "body_b64": "eyJtb2RlbCI6ICJtIiwgIm1lc3NhZ2VzIjogW119",
+        "headers": {
+          "Authorization": "Bearer sk-testkey-123456",
+          "Content-Type": "application/json",
+          "X-Zen-Forward-Origin": "http://127.0.0.1:9"
+        },
+        "method": "POST",
+        "path": "/v1/chat/completions"
+      },
+      "response": {
+        "body_b64": "eyJlcnJvciI6IHsibWVzc2FnZSI6ICJGb3J3YXJkIHJlZnVzZWQ6IHRhcmdldCBtdXN0IGJlIGEgcHVibGljIGh0dHBzIG9yaWdpbiAoT3BlbkFJIGNvbXBhdGlibGUpIiwgInR5cGUiOiAicHJveHlfZXJyb3IifX0=",
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "content-type": "application/json",
+          "x-zen-route-reason": "",
+          "x-zen-slot": ""
+        },
+        "status": 403
+      },
+      "upstream_seen": []
+    },
+    {
+      "compare": "json+upstream",
+      "duel": "skip",
+      "duel_ignore_body": false,
+      "ignore_headers": [],
+      "mock_upstream": [
+        {
+          "body_b64": "eyJjaG9pY2VzIjpbXX0=",
+          "headers": {
+            "Content-Type": "application/json"
+          },
+          "status": 200
+        }
+      ],
+      "name": "intake_image_attached",
+      "request": {
+        "body_b64": "eyJtb2RlbCI6ICJtIiwgIm1lc3NhZ2VzIjogW3sicm9sZSI6ICJ1c2VyIiwgImNvbnRlbnQiOiAibG9vayAhW2NhdF0oaHR0cHM6Ly9leGFtcGxlLmNvbS9jYXQucG5nKSJ9XX0=",
+        "headers": {
+          "Authorization": "Bearer sk-testkey-123456",
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/v1/chat/completions"
+      },
+      "response": {
+        "body_b64": "eyJjaG9pY2VzIjpbXX0=",
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "content-type": "text/html; charset=utf-8",
+          "x-zen-route-reason": "default",
+          "x-zen-slot": "opencode",
+          "x-zen-upstream-status": "200"
+        },
+        "status": 200
+      },
+      "upstream_seen": [
+        {
+          "body_b64": "eyJtb2RlbCI6ICJtIiwgIm1lc3NhZ2VzIjogW3sicm9sZSI6ICJ1c2VyIiwgImNvbnRlbnQiOiBbeyJ0eXBlIjogInRleHQiLCAidGV4dCI6ICJsb29rIn0sIHsidHlwZSI6ICJpbWFnZV91cmwiLCAiaW1hZ2VfdXJsIjogeyJ1cmwiOiAiZGF0YTppbWFnZS9wbmc7YmFzZTY0LEZBS0UtL2NhdC5wbmcifX1dfV19",
+          "headers": {
+            "authorization": "Bearer sk-testkey-123456",
+            "user-agent": "janitorai-bridge/2.11 (OpenCode-Go-Compatible) (via Werkzeug/3.1.9)"
+          },
+          "method": "POST",
+          "url": "http://mock-upstream.invalid/v1/chat/completions"
+        }
+      ]
+    },
+    {
+      "compare": "upload",
+      "duel": "run",
+      "duel_ignore_body": false,
+      "ignore_headers": [],
+      "mock_upstream": [],
+      "name": "upload_json",
+      "request": {
+        "body_b64": "eyJuYW1lIjogImNhdC5wbmciLCAiZGF0YSI6ICJpVkJPUncwS0dnb0FBQUFOU1VoRVVnQUFBQUVBQUFBQkNBWUFBQUFmRmNTSkFBQUFDa2xFUVZSNG5HTUFBUUFBQlFBQkRRb3R0QUFBQUFCSlJVNUVya0pnZ2c9PSJ9",
+        "headers": {
+          "Authorization": "Bearer sk-testkey-123456",
+          "Content-Type": "application/json"
+        },
+        "method": "POST",
+        "path": "/img/upload"
+      },
+      "response": {
+        "body_b64": "eyJvayI6IHRydWUsICJwYXRoIjogIi9pbWcvMTc5NjI0NDk2Mi0xNGE2MzkwMzc1LnBuZyIsICJ1cmwiOiAiaHR0cHM6Ly90ZXN0LW5ncm9rLmV4YW1wbGUuZGV2L2ltZy8xNzk2MjQ0OTYyLTE0YTYzOTAzNzUucG5nIiwgImlkIjogIjE3OTYyNDQ5NjItMTRhNjM5MDM3NS5wbmciLCAic2l6ZSI6IDY3fQ==",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "status": 200
+      },
+      "upstream_seen": []
+    },
+    {
+      "compare": "bytes",
+      "duel": "run",
+      "duel_ignore_body": false,
+      "ignore_headers": [],
+      "mock_upstream": [],
+      "name": "img_get_fixed",
+      "request": {
+        "body_b64": "",
+        "headers": {
+          "Authorization": "Bearer sk-testkey-123456",
+          "Content-Type": "application/json"
+        },
+        "method": "GET",
+        "path": "/img/1789954124-49d1671d63.png"
+      },
+      "response": {
+        "body_b64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==",
+        "headers": {
+          "cache-control": "public, max-age=31536000, immutable",
+          "content-type": "image/png"
+        },
+        "status": 200
+      },
+      "upstream_seen": []
+    },
+    {
+      "compare": "json",
+      "duel": "run",
+      "duel_ignore_body": false,
+      "ignore_headers": [],
+      "mock_upstream": [],
+      "name": "img_get_bad_name",
+      "request": {
+        "body_b64": "",
+        "headers": {
+          "Authorization": "Bearer sk-testkey-123456",
+          "Content-Type": "application/json"
+        },
+        "method": "GET",
+        "path": "/img/notes.txt"
+      },
+      "response": {
+        "body_b64": "eyJlcnJvciI6IHsibWVzc2FnZSI6ICJOb3QgZm91bmQiLCAidHlwZSI6ICJpbnZhbGlkX3JlcXVlc3RfZXJyb3IifX0=",
+        "headers": {
+          "content-type": "application/json"
+        },
+        "status": 404
+      },
+      "upstream_seen": []
+    },
+    {
+      "compare": "json",
+      "duel": "run",
+      "duel_ignore_body": false,
+      "ignore_headers": [],
+      "mock_upstream": [],
+      "name": "debug_gate_xff",
+      "request": {
+        "body_b64": "",
+        "headers": {
+          "Authorization": "Bearer sk-testkey-123456",
+          "Content-Type": "application/json",
+          "X-Forwarded-For": "8.8.8.8"
+        },
+        "method": "GET",
+        "path": "/debug/last"
+      },
+      "response": {
+        "body_b64": "eyJlcnJvciI6IHsibWVzc2FnZSI6ICJOb3QgZm91bmQiLCAidHlwZSI6ICJpbnZhbGlkX3JlcXVlc3RfZXJyb3IifX0=",
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "content-type": "application/json"
+        },
+        "status": 404
+      },
+      "upstream_seen": []
+    },
+    {
+      "compare": "preflight",
+      "duel": "run",
+      "duel_ignore_body": false,
+      "ignore_headers": [],
+      "mock_upstream": [],
+      "name": "cors_preflight",
+      "request": {
+        "body_b64": "",
+        "headers": {
+          "Access-Control-Request-Headers": "authorization,content-type",
+          "Access-Control-Request-Method": "POST",
+          "Authorization": "Bearer sk-testkey-123456",
+          "Content-Type": "application/json",
+          "Origin": "https://janitorai.com"
+        },
+        "method": "OPTIONS",
+        "path": "/v1/chat/completions"
+      },
+      "response": {
+        "body_b64": "",
+        "headers": {
+          "access-control-allow-origin": "*",
+          "access-control-expose-headers": "X-Zen-Request-Id, X-Zen-Slot, X-Zen-Route-Reason, X-Zen-Key-Fp, X-Zen-Upstream-Status, X-Zen-Intake",
+          "content-type": "text/html; charset=utf-8"
+        },
+        "status": 204
+      },
+      "upstream_seen": []
+    },
+    {
+      "compare": "preflight",
+      "duel": "run",
+      "duel_ignore_body": false,
+      "ignore_headers": [],
+      "mock_upstream": [],
+      "name": "cors_preflight_img",
+      "request": {
+        "body_b64": "",
+        "headers": {
+          "Access-Control-Request-Method": "GET",
+          "Authorization": "Bearer sk-testkey-123456",
+          "Content-Type": "application/json",
+          "Origin": "https://evil.tld"
+        },
+        "method": "OPTIONS",
+        "path": "/img/token"
+      },
+      "response": {
+        "body_b64": "",
+        "headers": {
+          "content-type": "text/html; charset=utf-8"
+        },
+        "status": 204
+      },
+      "upstream_seen": []
+    }
+  ],
+  "generated_from": "zen-cors-proxy.py v2.11"
+}
