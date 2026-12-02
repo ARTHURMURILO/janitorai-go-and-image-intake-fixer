@@ -278,7 +278,10 @@ div[data-chat-header]{height:56px;flex:0 0 56px;display:flex;align-items:center;
 </script>
 <script>
   // local visual/dev mode only: point the kit at the mock bridge on this origin
-  if (location.hostname === '127.0.0.1') {
+  if (location.hostname === '127.0.0.1' && location.search.includes('fresh=1')) {
+    try { localStorage.removeItem('zen.settings.v2'); } catch (e) {}
+  }
+  if (location.hostname === '127.0.0.1' && !location.search.includes('fresh=1')) {
     try {
       if (!localStorage.getItem('zen.settings.v2')) {
         localStorage.setItem('zen.settings.v2', JSON.stringify({
