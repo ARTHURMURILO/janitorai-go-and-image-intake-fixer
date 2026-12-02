@@ -1,0 +1,8 @@
+{
+  "chat_composer": true,
+  "chat_header": true,
+  "chat_textarea": true,
+  "proxy_url_input": true,
+  "proxy_model_input": true,
+  "proxy_key_input": true
+}

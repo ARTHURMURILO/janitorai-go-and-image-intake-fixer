@@ -4,6 +4,25 @@
 nothing was deployed. The only files added are under `docs/`.
 **Date:** 2026-12-02 · **Baseline:** bridge 2.9, userscript 1.9.3, `HEAD f21c241`.
 
+## Implementation status (autonomous build, 2026-12-02)
+
+The owner green-lit the plan and asked for an autonomous run. Progress against it:
+
+| phase | status | notes |
+|---|---|---|
+| **P0 — 401 fix + diagnostics** | **done** | bridge 2.10/2.11 deployed live on server-arthur; model routing off by default; route reasons/model/key-fp in logs + headers; redacted error body ring buffer; `/debug/*`, `/capabilities`, `/route/preview`; `test_routing.py`. See `exploration/live-server-401.md`. |
+| **P1 — JanitorKit composer-first UI** | **done (built + mock-verified)** | TypeScript/esbuild bundle, composer attach/Zen buttons, chips, attachment tray (image/lightbox, playable audio, file cards, dead-link restore), model-editor route harness, quick sheet, capability-driven kinds, light/dark tokens, a11y modal, 10 jsdom tests, real-browser mock checks. Awaiting live-site verification by the owner + release push to the userscript channel. |
+| **P2 — Rust companion** | **in progress** | `crates/zen-core`, `zen-server`, `zen-cli` built by a dedicated agent with a parity contract (`docs/protocol/bridge-v3.md`) and integration tests; image intake/store/diagnostics/admin under construction. Follow-ups queued: multimodal parity, CAS dedupe, control panel polish, dual-run corpus + cutover. |
+| **P3 — mapping framework** | **partial** | production-bundle extractor (`tools/probe/extract_bundle.py`) + real DOM/API maps (`docs/jai/`) + JanitorKit page-map capture. A live chat-page capture was attempted via an authorized cloned browser session and was blocked by Cloudflare on chat routes (documented in `docs/jai/CAPTURE.md`); it should be done from the user's normal browser when they are back. |
+| **P4/P5 — multimodal polish, agent** | **foundations only** | bridge 2.11 multimodal intake is opt-in and capability-advertised; rendering already supports audio/files; the agent stays future work (human-in-the-loop design in `docs/ARCHITECTURE.md` §8). |
+
+**Decisions taken autonomously (reviewable):** model-name routing off by default; multimodal kinds
+opt-in per bridge (`MEDIA_AUDIO`/`MEDIA_FILES`) because support is per-model; media rendering and
+upload support ship ahead of provider-side enablement; the userscript keeps the 1.x Tampermonkey
+name/namespace so the update replaces the old install; the Rust admin panel stays loopback-only;
+artifact names (`janitorai-zen.user.js` next to the legacy script) and versions bridge 2.11 /
+JanitorKit 2.0.0 are provisional. System overview: `docs/ARCHITECTURE.md`.
+
 Deep-dive companions (all in this folder):
 
 | doc | what it covers |

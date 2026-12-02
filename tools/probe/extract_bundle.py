@@ -109,7 +109,7 @@ def main():
         selectors[name] = bool(re.search(pat, js_text))
     locale = {}
     for url, body in files.items():
-        if "locales_" in url and url.endswith("_bundle.json"):
+        if ("/locales/" in url or "locales_" in url) and url.endswith("_bundle.json"):
             try:
                 data = json.loads(body)
             except Exception:
