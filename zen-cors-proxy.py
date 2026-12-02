@@ -50,7 +50,7 @@ from datetime import datetime, timezone
 import requests
 from flask import Flask, Response, request as flask_req
 
-VERSION = "2.10"
+VERSION = "2.11"
 PORT = int(os.environ.get("PORT", sys.argv[1] if len(sys.argv) > 1 else 8081))
 PROXY_UA = os.environ.get("PROXY_USER_AGENT", "janitorai-bridge/" + VERSION)
 SESSION_FILE = os.environ.get(
@@ -248,9 +248,43 @@ IMAGE_INTAKE_HOSTS = tuple(
 IMAGE_INTAKE_CACHE_SIZE = int(os.environ.get("IMAGE_INTAKE_CACHE", "128"))
 IMAGE_INTAKE_LAST_N = int(os.environ.get("IMAGE_INTAKE_LAST_N", "0"))  # 0 = all messages
 
+# --- 2.11: multimodal media (opt-in per kind; provider support varies) -----
+def _env_flag(name, default="0"):
+    return os.environ.get(name, default).lower() in ("1", "true", "yes", "on")
+
+
+MEDIA_AUDIO = _env_flag("MEDIA_AUDIO")
+MEDIA_FILES = _env_flag("MEDIA_FILES")
+MEDIA_MAX_AUDIO = max(0, int(os.environ.get("MEDIA_MAX_AUDIO", "1")))
+MEDIA_MAX_FILES = max(0, int(os.environ.get("MEDIA_MAX_FILES", "2")))
+MEDIA_TEXT_MAX_CHARS = max(1000, int(os.environ.get("MEDIA_TEXT_MAX_CHARS",
+                                                    str(50_000))))
+
 _IMG_MIME_BY_EXT = {".png": "image/png", ".jpg": "image/jpeg",
                     ".jpeg": "image/jpeg", ".webp": "image/webp",
                     ".gif": "image/gif"}
+
+_AUDIO_MIME_BY_EXT = {".mp3": "audio/mpeg", ".wav": "audio/wav",
+                      ".ogg": "audio/ogg", ".flac": "audio/flac",
+                      ".m4a": "audio/mp4", ".opus": "audio/opus"}
+_FILE_MIME_BY_EXT = {".pdf": "application/pdf", ".txt": "text/plain",
+                     ".md": "text/markdown", ".csv": "text/csv",
+                     ".json": "application/json"}
+
+
+def _store_mime_map():
+    """Extension -> MIME for the self-hosted store, gated by enabled kinds."""
+    m = dict(_IMG_MIME_BY_EXT)
+    if MEDIA_AUDIO:
+        m.update(_AUDIO_MIME_BY_EXT)
+    if MEDIA_FILES:
+        m.update(_FILE_MIME_BY_EXT)
+    return m
+
+
+def _safe_store_name_re():
+    exts = "|".join(re.escape(e.lstrip(".")) for e in sorted(_store_mime_map()))
+    return re.compile(r"^\d{10}-[0-9a-f]{10}\.(?:" + exts + r")$")
 
 # --- self-hosted image store (the "own server" attachment pipeline) ---------
 # POST /img/upload -> {url: PUBLIC/img/<id>.<ext>}; GET /img/<id> serves it.
@@ -348,6 +382,15 @@ IMG_BARE_RE = re.compile(
     r"\.(?:png|jpe?g|webp|gif)(?:\?[^\s)\]\"'<>]*)?",
     re.IGNORECASE,
 )
+
+# 2.11 media links: explicit keyword so ordinary markdown links are never
+# hijacked. Images keep the legacy ![alt](url) / bare-URL forms above.
+AUDIO_MEDIA_RE = re.compile(
+    r"\[audio(?::([^\]]{1,120}))?\]\(\s*(https?://[^\s)\]\"'<>]+?)\s*\)",
+    re.IGNORECASE)
+FILE_MEDIA_RE = re.compile(
+    r"\[file(?::([^\]]{1,160}))?\]\(\s*(https?://[^\s)\]\"'<>]+?)\s*\)",
+    re.IGNORECASE)
 
 # LRU cache url -> data URL (str) or None (recent failure, negative cache).
 _image_cache = OrderedDict()
@@ -560,6 +603,209 @@ def _strip_urls_from_text(text, urls_to_strip):
     return re.sub(r"[ \t]{2,}", " ", text)
 
 
+def _media_refs(text, kinds=("audio", "file")):
+    """Ordered media links in text: [{kind,name,url,markdown}], reading order."""
+    refs = []
+    if "audio" in kinds and MEDIA_AUDIO:
+        for m in AUDIO_MEDIA_RE.finditer(text):
+            refs.append({"kind": "audio", "name": (m.group(1) or "audio").strip(),
+                         "url": m.group(2), "markdown": m.group(0),
+                         "start": m.start()})
+    if "file" in kinds and MEDIA_FILES:
+        for m in FILE_MEDIA_RE.finditer(text):
+            name = (m.group(1) or "").strip() or \
+                urllib.parse.unquote(m.group(2).rsplit("/", 1)[-1].split("?")[0])
+            refs.append({"kind": "file", "name": name,
+                         "url": m.group(2), "markdown": m.group(0),
+                         "start": m.start()})
+    refs.sort(key=lambda r: r["start"])
+    return refs
+
+
+def fetch_media_bytes(url, max_bytes=None):
+    """Fetch a media URL with the same SSRF/redirect/size guards as images.
+
+    Returns (raw_bytes, content_type) or None. No Pillow, no re-encoding:
+    audio/files must arrive byte-identical for provider parts.
+    """
+    max_bytes = max_bytes or IMAGE_INTAKE_MAX_BYTES
+    if not _host_allowed(url):
+        log.warning("[media] host not allowlisted, skipped: %s", url[:120])
+        return None
+    fetch_url = _localize_url(url)
+    own_host = fetch_url != url
+    if not own_host and not _is_fetchable_public_url(fetch_url):
+        log.warning("[media] blocked non-public fetch target: %s", url[:120])
+        return None
+    try:
+        def _one_get(target):
+            return requests.get(target, headers=_IMG_FETCH_HEADERS, stream=True,
+                                timeout=(8, 30), allow_redirects=False)
+
+        r = _one_get(fetch_url)
+        hops = 0
+        while r.is_redirect and hops < 3:
+            nxt = urllib.parse.urljoin(fetch_url, r.headers.get("Location", ""))
+            if not own_host and not _is_fetchable_public_url(nxt):
+                raise RuntimeError("redirect to non-public target blocked")
+            fetch_url = nxt
+            hops += 1
+            r = _one_get(fetch_url)
+        if r.status_code != 200:
+            raise RuntimeError(f"HTTP {r.status_code}")
+        chunks, total = [], 0
+        for chunk in r.iter_content(65536):
+            if chunk:
+                total += len(chunk)
+                if total > max_bytes:
+                    raise RuntimeError(f"media exceeds {max_bytes} byte cap")
+                chunks.append(chunk)
+        raw = b"".join(chunks)
+        ctype = (r.headers.get("Content-Type", "") or "").split(";")[0].strip().lower()
+        return raw, ctype
+    except Exception as e:
+        log.warning("[media] fetch failed for %s: %s", url[:120], e)
+        return None
+
+
+def _audio_format(raw, name="", ctype=""):
+    """'wav'/'mp3' for OpenAI input_audio, else None (no transcoding)."""
+    head = raw[:16]
+    if head[:4] == b"RIFF" and head[8:12] == b"WAVE":
+        return "wav"
+    if head[:3] == b"ID3" or (len(raw) > 2 and raw[0] == 0xFF and
+                              (raw[1] & 0xE0) == 0xE0):
+        return "mp3"
+    ext = pathlib.Path(name).suffix.lower()
+    if ext == ".wav" and "wav" in ctype:
+        return "wav"
+    if ext == ".mp3" and ("mpeg" in ctype or "mp3" in ctype):
+        return "mp3"
+    return None
+
+
+def _media_part(ref, raw, ctype):
+    """Build the provider content part for a converted media ref, or None."""
+    name = ref.get("name") or "file"
+    if ref["kind"] == "audio":
+        fmt = _audio_format(raw, name, ctype)
+        if not fmt:
+            return None, "unsupported audio format (wav/mp3 only, no transcode)"
+        return {"type": "input_audio",
+                "input_audio": {"data": base64.b64encode(raw).decode("ascii"),
+                                "format": fmt}}, None
+    # file kind
+    if raw[:5] == b"%PDF-":
+        return {"type": "file",
+                "file": {"filename": name if name.lower().endswith(".pdf") else name + ".pdf",
+                         "file_data": "data:application/pdf;base64,"
+                                      + base64.b64encode(raw).decode("ascii")}}, None
+    text_ext = pathlib.Path(name).suffix.lower()
+    if text_ext in (".txt", ".md", ".csv", ".json") or ctype.startswith("text/"):
+        try:
+            text = raw.decode("utf-8", "replace")
+        except Exception:
+            return None, "could not decode text file"
+        if len(text) > MEDIA_TEXT_MAX_CHARS:
+            text = text[:MEDIA_TEXT_MAX_CHARS] + "\n…(truncated)"
+        return {"type": "text",
+                "text": f"[attached file: {name}]\n{text}"}, None
+    return None, "unsupported file type (pdf/txt/md/csv/json only)"
+
+
+def _strip_media_markdown(text, markdowns):
+    for md in markdowns:
+        text = text.replace(md, "")
+    return re.sub(r"[ \t]{2,}", " ", text)
+
+
+def _apply_media_attachments(msg, refs, role, idx):
+    """Attach media refs to one message; strip only converted links."""
+    content = msg.get("content")
+    converted, parts = [], []
+    for ref in refs:
+        got = fetch_media_bytes(ref["url"])
+        if not got:
+            log.info("[media] msg#%d (%s): skipped unreadable %s", idx, role,
+                     ref["url"].rsplit("/", 1)[-1][:80])
+            continue
+        raw, ctype = got
+        part, why = _media_part(ref, raw, ctype)
+        if part is None:
+            log.info("[media] msg#%d (%s): skipped %s: %s", idx, role,
+                     ref["url"].rsplit("/", 1)[-1][:80], why)
+            continue
+        parts.append(part)
+        converted.append(ref["markdown"])
+        log.info("[media] msg#%d (%s): attached %s %s (%.1f KB)", idx, role,
+                 ref["kind"], (ref["name"] or ref["url"])[:60], len(raw) / 1024.0)
+    if not converted:
+        return 0
+    if isinstance(content, str):
+        text = _strip_media_markdown(content, converted)
+        out = ([{"type": "text", "text": text.strip()}] if text.strip() else []) + parts
+        msg["content"] = out
+    elif isinstance(content, list):
+        new_parts = []
+        for part in content:
+            if (isinstance(part, dict) and part.get("type") == "text"
+                    and isinstance(part.get("text"), str)
+                    and _media_refs(part["text"])):
+                txt = _strip_media_markdown(part["text"], converted)
+                if txt.strip():
+                    new_parts.append({"type": "text", "text": txt.strip()})
+            else:
+                new_parts.append(part)
+        new_parts.extend(parts)
+        msg["content"] = new_parts
+    return len(converted)
+
+
+def _transform_media(parsed):
+    """Attach opt-in audio/file links. Returns number converted."""
+    if not (MEDIA_AUDIO or MEDIA_FILES) or not isinstance(parsed, dict):
+        return 0
+    messages = parsed.get("messages")
+    if not isinstance(messages, list):
+        return 0
+    eligible = []
+    for idx, msg in enumerate(messages):
+        if not isinstance(msg, dict):
+            continue
+        role = str(msg.get("role", "")).lower()
+        if role not in ("user", "assistant"):
+            continue
+        _, text, _ = _message_text(msg)
+        if not text:
+            continue
+        refs = _media_refs(text)
+        if refs:
+            eligible.append((idx, msg, role, refs))
+    if not eligible:
+        return 0
+    if IMAGE_INTAKE_LAST_N > 0:
+        eligible = eligible[-IMAGE_INTAKE_LAST_N:]
+
+    budgets = {"audio": MEDIA_MAX_AUDIO, "file": MEDIA_MAX_FILES}
+    seen_urls = set()
+    attach_map = {}
+    for idx, _msg, _role, refs in reversed(eligible):
+        for ref in refs:
+            if budgets[ref["kind"]] <= 0:
+                continue
+            if ref["url"] in seen_urls:
+                continue
+            seen_urls.add(ref["url"])
+            budgets[ref["kind"]] -= 1
+            attach_map.setdefault(idx, []).append(ref)
+    attached = 0
+    for idx, msg, role, _refs in eligible:
+        refs = attach_map.get(idx)
+        if refs:
+            attached += _apply_media_attachments(msg, refs, role, idx)
+    return attached
+
+
 def _message_text(msg):
     """Return (content, combined_text, already_multimodal) for a message."""
     content = msg.get("content")
@@ -685,7 +931,9 @@ def maybe_transform_body(body_bytes, path):
     if not IMAGE_INTAKE or not body_bytes:
         return body_bytes, 0
     decoded = body_bytes.decode("utf-8", "ignore")
-    if "![" not in decoded and not IMG_BARE_RE.search(decoded):
+    wants_media = ((MEDIA_AUDIO and "[audio" in decoded.lower())
+                   or (MEDIA_FILES and "[file" in decoded.lower()))
+    if "![" not in decoded and not IMG_BARE_RE.search(decoded) and not wants_media:
         return body_bytes, 0
     try:
         parsed = json.loads(body_bytes)
@@ -694,10 +942,12 @@ def maybe_transform_body(body_bytes, path):
     if not (isinstance(parsed, dict) and isinstance(parsed.get("messages"), list)):
         return body_bytes, 0
     n = transform_chat_payload(parsed)
-    if n == 0:
+    n_media = _transform_media(parsed)
+    if n == 0 and n_media == 0:
         return body_bytes, 0
-    log.info("[imgintake] %s: %d image(s) attached this request", path, n)
-    return json.dumps(parsed, ensure_ascii=False).encode("utf-8"), n
+    log.info("[imgintake] %s: %d image(s), %d media item(s) attached this request",
+             path, n, n_media)
+    return json.dumps(parsed, ensure_ascii=False).encode("utf-8"), n + n_media
 
 
 def get_default_session():
@@ -1605,7 +1855,10 @@ def _persist_image_bytes(raw_chunks, orig_name):
     """Write image bytes to the store. Returns (name, total)."""
     orig = orig_name or "image.png"
     ext = pathlib.Path(orig).suffix.lower()
-    if ext not in (".png", ".jpg", ".jpeg", ".webp", ".gif"):
+    mime_map = _store_mime_map()
+    if ext not in mime_map:
+        if not IMAGE_INTAKE:
+            raise RuntimeError("unsupported file type for this store")
         ext = ".png"
     name = f"{int(time.time())}-{uuid.uuid4().hex[:10]}{ext}"
 
@@ -1626,7 +1879,7 @@ def _persist_image_bytes(raw_chunks, orig_name):
         dest.unlink(missing_ok=True)
         raise
 
-    mime = _IMG_MIME_BY_EXT.get(ext, "image/png")
+    mime = mime_map.get(ext, "application/octet-stream")
     meta = {"mime": mime, "orig": pathlib.Path(orig).name,  # basename only:
             "size": total,  # a full path here leaked the owner's disk layout
             "at": datetime.now(timezone.utc).isoformat()}
@@ -1716,7 +1969,7 @@ _IMG_MIME_BY_EXT = {".png": "image/png", ".jpg": "image/jpeg",
 # Only files THIS bridge created may be served: <epoch>-<10 hex>.<ext>.
 # pathlib.Path(name).name blocks traversal but NOT dotfiles, which is exactly
 # how /img/.upload-token was publicly readable.
-_SAFE_IMAGE_NAME_RE = re.compile(r"^\d{10}-[0-9a-f]{10}\.(?:png|jpe?g|webp|gif)$")
+_SAFE_IMAGE_NAME_RE = _safe_store_name_re()
 
 
 def _static_headers():
@@ -1747,9 +2000,11 @@ def img_get(name):
     except (OSError, ValueError):
         pass
     if not mime:
-        mime = _IMG_MIME_BY_EXT.get(p.suffix.lower(), "application/octet-stream")
+        mime = _store_mime_map().get(p.suffix.lower(), "application/octet-stream")
+    headers = _static_headers()
+    headers["X-Content-Type-Options"] = "nosniff"
     return Response(p.read_bytes(), status=200, content_type=mime,
-                    headers=_static_headers())
+                    headers=headers)
 
 
 
@@ -1764,8 +2019,8 @@ def capabilities():
         "v": VERSION,
         "features": {
             "images": IMAGE_INTAKE,
-            "audio": False,
-            "files": False,
+            "audio": MEDIA_AUDIO,
+            "files": MEDIA_FILES,
             "video": False,
             "model_routing": MODEL_ROUTING,
             "error_enrich": ERROR_ENRICH,
@@ -1776,6 +2031,8 @@ def capabilities():
             "max_images": IMAGE_INTAKE_MAX_IMAGES,
             "max_dim": IMAGE_INTAKE_MAX_DIM,
             "max_image_bytes": IMAGE_INTAKE_MAX_BYTES,
+            "max_audio": MEDIA_MAX_AUDIO,
+            "max_files": MEDIA_MAX_FILES,
             "last_n": IMAGE_INTAKE_LAST_N,
         },
         "store": {"open": os.environ.get("IMAGE_UPLOAD_TOKEN", "").lower()

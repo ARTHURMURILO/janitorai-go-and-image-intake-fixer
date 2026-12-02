@@ -72,7 +72,7 @@ function makeDom(opts = {}) {
   ALL_DOMS.push(dom);
   if (opts.legacy) store['settings'] = opts.legacy;
   if (opts.settings) store['zen.settings.v2'] = JSON.stringify(opts.settings);
-  else if (!opts.legacy) {
+  else if (!opts.legacy && !store['zen.settings.v2']) {
     store['zen.settings.v2'] = JSON.stringify({
       schema: 2, debug: false,
       bridge: { base: 'https://bridge.example', manual: false, pinned: true },
@@ -200,5 +200,39 @@ test('8) message textarea caret insertion keeps surrounding text', async () => {
   w.JanitorZen.attachFiles([file]);
   await sleep(1500);
   assert.match(ta.value, /hello!\[x\.png\]\(https:\/\/bridge\.example\/img\/mock-cat\.png\)\n world/, 'actual: ' + JSON.stringify(ta.value));
+  dom.window.close();
+});
+
+test('9) page-map capture is privacy safe: landmarks only, no chat text, no tokens', async () => {
+  const { w, dom } = await boot();
+  await waitFor(() => w.JanitorZen, 3000, 'api');
+  await sleep(400);
+  const map = w.JanitorZen.capture();
+  assert.equal(map.kind, 'zen-page-map');
+  assert.equal(map.chatPage, true);
+  assert.equal(map.landmarks.composer, true);
+  assert.ok(map.landmarks.editor && map.landmarks.editor.tag, 'editor landmark captured');
+  assert.ok(map.landmarks.messageRows >= 2, 'message rows counted');
+  assert.ok(Array.isArray(map.classFamilies) && map.classFamilies.length > 0, 'class families extracted');
+  const json = JSON.stringify(map);
+  assert.equal(/lantern light/i.test(json), false, 'no message text in capture');
+  assert.equal(/legacy-bridge|bridge\.example\/img|bearer/i.test(json), false, 'no bridge secrets/urls from messages');
+  dom.window.close();
+});
+
+test('10) bridge auto-learn: page traffic to a proxy origin is verified and pinned', async () => {
+  const { w, dom } = await boot({ store: { 'zen.settings.v2': JSON.stringify({
+    schema: 2, debug: false,
+    bridge: { base: '', manual: false, pinned: false },
+    auth: { token: '', storeOpen: false },
+    ui: { placement: 'auto', previews: true },
+    kinds: { image: true, audio: true, file: true }, caps: null, diag: [],
+  }) } });
+  await waitFor(() => w.JanitorZen, 3000, 'api');
+  assert.equal(w.JanitorZen.state().bridge, '', 'no bridge initially');
+  // the page itself POSTs to its configured proxy origin; the tap should see it
+  w.fetch('https://my-tunnel.ngrok-free.dev/v1/chat/completions', { method: 'POST', body: '{}' }).catch(() => {});
+  await waitFor(() => w.JanitorZen.state().bridge === 'https://my-tunnel.ngrok-free.dev', 4000, 'learned bridge');
+  assert.equal(w.JanitorZen.state().bridgePinned, true, 'learned bridge pinned');
   dom.window.close();
 });

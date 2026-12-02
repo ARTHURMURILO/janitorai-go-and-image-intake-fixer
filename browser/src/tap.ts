@@ -37,6 +37,7 @@ function pageTap(NONCE: string, GEN: number, BRIDGE: string): void {
   const AUTH = 'zk:auth';
   const ROUTE = 'zk:route';
   const FAIL = 'zk:proxy-fail';
+  const NET = 'zk:net';
   const PROXY_RE = /\/(v1(?:\/|$)|chat\/completions|hemmingway|zen)/i;
   const emit = (name: string, detail: any) => {
     try { window.dispatchEvent(new CustomEvent(name, { detail: Object.assign({ nonce: NONCE }, detail) })); } catch { /* page blocked */ }
@@ -74,6 +75,24 @@ function pageTap(NONCE: string, GEN: number, BRIDGE: string): void {
       }
     } catch { /* unreadable headers */ }
   };
+  const net = (url: string, method: string, status: number, headers: any, ms: number) => {
+    try {
+      const u = new URL(url, location.href);
+      if (pageish(u) || !PROXY_RE.test(u.pathname)) return;
+      const get = (k: string) => {
+        try {
+          if (headers && typeof headers.get === 'function') return headers.get(k) || '';
+          if (headers && typeof headers[k] === 'string') return headers[k];
+          for (const key of Object.keys(headers || {})) if (key.toLowerCase() === k) return String(headers[key]);
+        } catch { /* ignore */ }
+        return '';
+      };
+      emit(NET, {
+        url: u.origin + u.pathname, method, status, ms: Math.round(ms),
+        slot: get('x-zen-slot'), reason: get('x-zen-route-reason'), upstream: get('x-zen-upstream-status'),
+      });
+    } catch { /* ignore */ }
+  };
   const fail = (url: string, method: string, status: number, headers: any, err?: string) => {
     try {
       const u = new URL(url, location.href);
@@ -103,11 +122,14 @@ function pageTap(NONCE: string, GEN: number, BRIDGE: string): void {
     const method = init.method || (resource && (resource as any).method) || 'GET';
     try { grabAuth(init.headers || (resource && (resource as any).headers)); } catch { /* ignore */ }
     try { consider(url, method); } catch { /* ignore */ }
+    const started = Date.now();
     try {
       const res = await origFetch.apply(this, args as any);
+      net(res.url || url, method, res.status, res.headers, Date.now() - started);
       if (!res.ok) fail(res.url || url, method, res.status, res.headers);
       return res;
     } catch (e: any) {
+      net(url, method, 0, null, Date.now() - started);
       fail(url, method, 0, null, e && e.message ? e.message : 'network error');
       throw e;
     }
@@ -128,8 +150,10 @@ function pageTap(NONCE: string, GEN: number, BRIDGE: string): void {
   XHR.send = function () {
     try {
       (this as any).__zen = (this as any).__zen || {};
+      (this as any).__zen.started = Date.now();
       addEventListener('loadend', () => {
         const meta = (this as any).__zen || {};
+        net(String(meta.url || ''), String(meta.method || 'POST'), this.status, null, Date.now() - (meta.started || Date.now()));
         if (this.status >= 400) fail(String(meta.url || ''), String(meta.method || 'POST'), this.status, null);
       }, { once: true } as any);
     } catch { /* ignore */ }

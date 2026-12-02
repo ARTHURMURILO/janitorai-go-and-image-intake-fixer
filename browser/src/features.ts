@@ -17,6 +17,7 @@ interface Attachment {
 const attachments = new Map<string, Attachment>();
 const byMarkdown = new Map<string, string>(); // markdown -> attachment id
 let lastFailure: any = null;
+const netJournal: any[] = [];
 let composerMounted = false;
 let fallbackEl: HTMLElement | null = null;
 let harness: HTMLElement | null = null;
@@ -409,7 +410,7 @@ function fillRow(body: HTMLElement): void {
     if (count >= MAX_ROWS) break;
     if (a.dataset.zkDone) continue;
     if (a.closest('.zk-fig,.zk-media,.zk-attachments')) continue;
-    const href = a.getAttribute('href') || '';
+    const href = a.href || a.getAttribute('href') || '';
     if (!/^https?:\/\//i.test(href)) continue;
     let node: HTMLElement | null = null;
     if (IMG_EXT.test(href) && href.length < 2000) {
@@ -608,6 +609,7 @@ export function openZenSheet(): void {
       toast(d ? 'Capabilities refreshed' : 'Could not refresh capabilities', d ? 'info' : 'warn');
     } }),
     button('Copy diagnostics', { icon: 'copy', kind: 'ghost', onClick: copyDiagnostics }),
+    button('Capture page map', { icon: 'route', kind: 'ghost', onClick: downloadCapture }),
   );
   body.appendChild(actions);
   const manage = el('div', 'zk-field');
@@ -698,6 +700,18 @@ function buildHarness(urlInput: HTMLInputElement): HTMLElement {
   async function previewNow(): Promise<void> {
     const base = bridgeBase();
     if (!base) { slot.textContent = '—'; why.textContent = 'bridge not learned yet'; return; }
+    const rawUrl = (urlInput.value || '').trim();
+    let foreign = false;
+    if (rawUrl) {
+      try { foreign = new URL(rawUrl, location.href).host !== new URL(base).host; } catch { foreign = false; }
+    }
+    if (foreign) {
+      slot.textContent = '—';
+      why.textContent = 'this URL is not your Zen bridge';
+      warn.style.display = 'flex';
+      warn.innerHTML = svgIcon('warn', 13) + '<span>Route preview only applies when this proxy URL points at the Zen bridge. Save it, then send a chat; or use the bridge URL JanitorAI already uses.</span>';
+      return;
+    }
     slot.textContent = '…'; why.textContent = 'checking';
     const key = keyInput()?.value || '';
     const d = await routePreview({ path: pathOf(), model: modelInput()?.value || '', authorization: key ? (/^bearer\s/i.test(key) ? key : 'Bearer ' + key) : '' });
@@ -732,6 +746,12 @@ function escapeHtml(s: string): string {
 // ---------------------------------------------------------------------------
 // Diagnostics / tap events
 // ---------------------------------------------------------------------------
+export function noteNet(detail: any): void {
+  if (!detail || typeof detail.url !== 'string') return;
+  netJournal.push({ ...detail, t: Date.now() });
+  if (netJournal.length > 120) netJournal.splice(0, netJournal.length - 120);
+}
+
 export function noteProxyFailure(detail: any): void {
   lastFailure = { ...detail, t: Date.now() };
   logDiag('proxy', 'warn', 'chat request failed', {
@@ -739,6 +759,72 @@ export function noteProxyFailure(detail: any): void {
   });
   if (detail.status === 401) {
     toast('Your proxy rejected the request. Open Zen for the route that was used.', 'error', 6000);
+  }
+}
+
+/**
+ * Build a privacy-safe page map for debugging/support. No chat text is included:
+ * only landmark presence/counts, class-name families, viewport, theme tokens,
+ * the redacted network journal and recent diagnostics. Downloadable as JSON.
+ */
+export function capturePageMap(): any {
+  const c = composer();
+  const prefixes = new Set<string>();
+  for (const el of Array.from(document.querySelectorAll('[class]')).slice(0, 1200)) {
+    for (const cls of String((el as HTMLElement).className).split(/\s+/)) {
+      const m = /^_([A-Za-z0-9]+)_[a-z0-9]{4,6}/.exec(cls);
+      if (m) prefixes.add(m[1]);
+    }
+  }
+  const rows = messageRows();
+  const has = (sel: string) => { try { return !!document.querySelector(sel); } catch { return false; } };
+  const tokens: Record<string, string> = {};
+  const probe = c.root || document.body;
+  if (probe) {
+    const cs = getComputedStyle(probe as Element);
+    for (const k of ['font-family', 'font-size', 'color', 'background-color', 'border-radius']) tokens[k] = cs.getPropertyValue(k);
+  }
+  return {
+    kind: 'zen-page-map',
+    generatedAt: new Date().toISOString(),
+    version: (typeof GM_info !== 'undefined' && GM_info?.script?.version) || 'dev',
+    page: { url: location.origin + location.pathname, title: document.title, viewport: { w: innerWidth, h: innerHeight, dpr: devicePixelRatio } },
+    chatPage: isChatPage(),
+    landmarks: {
+      header: has('[data-chat-header]'),
+      composer: has('[data-chat-composer]'),
+      composerControlsLeft: !!c.left,
+      composerControlsRight: !!c.right,
+      sendButton: !!c.send,
+      editor: c.editor ? { tag: c.editor.tagName, placeholder: (c.editor as HTMLTextAreaElement).placeholder || '' } : null,
+      messageRows: rows.length,
+      messageBodies: document.querySelectorAll('[class*="_messageBody_"]').length,
+      menuList: has('[class*="_menuList_"]'),
+      proxyEditor: has('#proxy-url'),
+      editorKind: c.editor ? (c.editor.tagName === 'TEXTAREA' ? 'textarea' : 'contenteditable') : 'none',
+    },
+    classFamilies: Array.from(prefixes).slice(0, 120),
+    themeTokens: tokens,
+    net: netJournal.slice(-80),
+    diagnostics: get().diag.slice(-40),
+    settings: { bridgePinned: get().bridge.pinned, storeOpen: get().auth.storeOpen, kinds: get().kinds },
+  };
+}
+
+export function downloadCapture(): void {
+  const data = capturePageMap();
+  const text = JSON.stringify(data, null, 2);
+  try {
+    const blob = new Blob([text], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'zen-page-map-' + new Date().toISOString().replace(/[:.]/g, '-') + '.json';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+    toast('Page map downloaded (no chat text, no tokens)', 'info');
+  } catch {
+    fallbackCopy(text, () => toast('Page map copied as JSON', 'info'));
   }
 }
 

@@ -6,7 +6,7 @@ import { installTap, tapNonce } from './tap.js';
 import { bridgeBase, verifyAndLearn, refreshCapabilities, ensureToken, autoBind, health, probeLocalStorage } from './bridge.js';
 import { isChatPage, schedule, onRouteChange } from './dom.js';
 import { injectStyles, toast } from './ui.js';
-import { ensureComposerUi, scanMessages, bindDragDrop, bindPaste, ensureRouteHarness, openZenSheet, noteProxyFailure, rescanAll, attachFiles, attachmentsSnapshot, setBridgeDot } from './features.js';
+import { ensureComposerUi, scanMessages, bindDragDrop, bindPaste, ensureRouteHarness, openZenSheet, noteProxyFailure, noteNet, rescanAll, attachFiles, attachmentsSnapshot, setBridgeDot, capturePageMap, downloadCapture } from './features.js';
 
 const VERSION = gmInfoVersion();
 let lastKey = '';
@@ -41,6 +41,8 @@ function boot(): void {
     attachFiles,
     rescan: rescanAll,
     openSettings: openZenSheet,
+    capture: capturePageMap,
+    downloadCapture,
     state: () => ({
       bridge: get().bridge.base,
       bridgePinned: get().bridge.pinned,
@@ -88,6 +90,12 @@ function bindDiscovery(): void {
     const d = (e as CustomEvent).detail || {};
     if (!d.nonce || d.nonce !== tapNonce()) return;
     noteProxyFailure(d);
+  }) as EventListener);
+
+  window.addEventListener('zk:net', ((e: Event) => {
+    const d = (e as CustomEvent).detail || {};
+    if (!d.nonce || d.nonce !== tapNonce()) return;
+    noteNet(d);
   }) as EventListener);
 
   window.addEventListener('zk:route', () => rescanAll());

@@ -1,5 +1,19 @@
 # Changelog
 
+## Bridge 2.11 — 2026-12-02
+
+- **Multimodal intake (opt-in):** `[audio](url)`/`[audio:name](url)` and `[file:name.pdf](url)`/
+  `[file](url)` links in user/assistant messages can now become provider content parts:
+  `input_audio` for wav/mp3, `file` (PDF) or extracted text for txt/md/csv/json. Off by default
+  per kind because support is per model: `MEDIA_AUDIO=1`, `MEDIA_FILES=1`
+  (`MEDIA_MAX_AUDIO`, `MEDIA_MAX_FILES`, `MEDIA_TEXT_MAX_CHARS` tune it). Unsupported formats and
+  fetch failures leave the original link visible; `/capabilities` advertises the enabled kinds so
+  the browser layer only shows the matching attachment types.
+- Self-hosted store accepts the enabled media extensions when their kind is enabled (same size cap,
+  strict name pattern, `nosniff`); image behavior and existing links unchanged.
+- `test_media.py` covers part shapes, stripping rules, budgets, flag-off passthrough and store
+  serving.
+
 ## Bridge 2.10 + JanitorKit 2.0.0 — 2026-12-02
 
 ### Bridge 2.10 — the wrong-slot 401 is fixed

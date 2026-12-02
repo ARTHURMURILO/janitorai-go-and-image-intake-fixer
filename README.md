@@ -197,6 +197,23 @@ before the payload reaches the provider.
 - **System messages are never touched**: character cards and lorebooks stay
   plain text.
 
+### Multimodal links (opt-in)
+
+When the bridge has `MEDIA_AUDIO=1` / `MEDIA_FILES=1`, links in this form are converted the same
+way images are (fetched, base64, stripped from the text only when a part was built):
+
+```
+[audio](https://host/voice.wav)        → input_audio part (wav or mp3; no transcoding)
+[audio:name](https://host/voice.ogg)   → same, name for logs
+[file:report.pdf](https://host/r.pdf)  → file part (data URL) for providers that accept it
+[file:notes.md](https://host/notes.md) → extracted text block (txt/md/csv/json)
+```
+
+Unsupported formats, oversized media and failed fetches stay as visible markdown links, and
+`/capabilities` tells the userscript which kinds to offer. Audio is only meaningful on
+audio-capable models (Xiaomi MiMo V2.6 family, OpenAI audio models); file parts are rare in
+OpenAI-compatible chat APIs, so the text fallback is the practical default.
+
 ### The 4-image cap
 
 Providers reject prompts with more than 4 image parts. So the bridge attaches
@@ -263,6 +280,11 @@ as its browser shows your key.
 | `IMAGE_INTAKE_MAX_BYTES` | `12 MiB` | per-image byte cap (also the upload ceiling) |
 | `IMAGE_INTAKE_MAX_PIXELS` | `50000000` | Pillow decompression-bomb guard |
 | `IMAGE_INTAKE_HOSTS` | *(all public)* | optional host allowlist for intake |
+| `MEDIA_AUDIO` | *(off)* | enable `[audio](url)` wav/mp3 → `input_audio` parts (per-model support!) |
+| `MEDIA_FILES` | *(off)* | enable `[file](url)` PDF → `file` part, txt/md/csv/json → extracted text |
+| `MEDIA_MAX_AUDIO` | `1` | audio parts per request |
+| `MEDIA_MAX_FILES` | `2` | file/txt parts per request |
+| `MEDIA_TEXT_MAX_CHARS` | `50000` | character cap for extracted text files |
 | `IMAGE_INTAKE_CACHE` | `128` | LRU entries of fetched images |
 | `IMAGE_PUBLIC_HOST` | *(unset)* | public base used in upload URLs; set it, or links come back relative |
 | `IMAGE_UPLOAD_TOKEN` | *(unset = open)* | unset/`off`: open store, no token (default); `on`: generate one and enforce; any other value: enforce that value |

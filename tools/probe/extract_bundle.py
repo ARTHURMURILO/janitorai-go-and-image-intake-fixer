@@ -14,6 +14,7 @@ import pathlib
 import sys
 import urllib.request
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 
 UA = "Mozilla/5.0 (X11; Linux x86_64; rv:161.0) Gecko/20100101 Firefox/161.0"
 BASE = "https://frontend-production-assets.b-cdn.net/"
@@ -32,30 +33,45 @@ def chunks_from_html(html):
 
 def crawl(seed_urls, max_files=900):
     """Follow the Vite chunk graph (absolute CDN URLs are listed in __vite__mapDeps)."""
-    seen, queue = {}, list(seed_urls)
     pat = re.compile(r'https://frontend-production-assets\.b-cdn\.net/[A-Za-z0-9@._%/-]+\.(?:js|css|json)')
     rel = re.compile(r'"\.?/?([A-Za-z0-9@._-]+\.(?:js|css))"')
+    seen, queue, tried = {}, list(seed_urls), set()
     while queue and len(seen) < max_files:
-        url = queue.pop(0).split("?")[0]
-        if url in seen:
+        batch = []
+        while queue and len(batch) < 16 and len(seen) + len(batch) < max_files:
+            u = queue.pop(0).split("?")[0]
+            if u in seen or u in tried:
+                continue
+            tried.add(u)
+            batch.append(u)
+        if not batch:
             continue
-        try:
-            body = fetch(url)
-        except Exception as e:  # transient CDN failure is fine
-            print("skip", url.rsplit("/", 1)[-1], e, file=sys.stderr)
-            continue
-        seen[url] = body
-        text = body.decode("utf-8", "ignore") if url.endswith((".js", ".css", ".json")) else ""
-        for m in pat.finditer(text):
-            u = m.group(0)
-            if u not in seen and len(seen) + len(queue) < max_files:
-                queue.append(u)
-        if url.endswith(".js"):
-            for m in rel.finditer(text):
-                u = BASE + m.group(1)
-                if u not in seen and len(seen) + len(queue) < max_files:
+        with ThreadPoolExecutor(max_workers=12) as pool:
+            results = list(zip(batch, pool.map(lambda u: _safe_fetch(u), batch)))
+        for url, body in results:
+            if not body:
+                continue
+            seen[url] = body
+            text = body.decode("utf-8", "ignore") if url.endswith((".js", ".css", ".json")) else ""
+            for m in pat.finditer(text):
+                u = m.group(0)
+                if u not in seen and u not in tried:
                     queue.append(u)
+            if url.endswith(".js"):
+                for m in rel.finditer(text):
+                    u = BASE + m.group(1)
+                    if u not in seen and u not in tried:
+                        queue.append(u)
+        print(f"  fetched {len(seen)} files…", flush=True)
     return seen
+
+
+def _safe_fetch(url):
+    try:
+        return fetch(url, timeout=15)
+    except Exception as e:
+        print("skip", url.rsplit("/", 1)[-1], e, file=sys.stderr, flush=True)
+        return None
 
 
 def main():
@@ -93,7 +109,7 @@ def main():
         selectors[name] = bool(re.search(pat, js_text))
     locale = {}
     for url, body in files.items():
-        if "locales_" in url and url.endswith("__bundle.json"):
+        if "locales_" in url and url.endswith("_bundle.json"):
             try:
                 data = json.loads(body)
             except Exception:
@@ -113,7 +129,7 @@ def main():
     (out / "ui-strings-extracted.json").write_text(json.dumps(locale, indent=2, ensure_ascii=False))
     (out / "api-hosts.json").write_text(json.dumps(hosts, indent=2))
     meta = {
-        "generated_at": __import__("datetime").datetime.utcnow().isoformat() + "Z",
+        "generated_at": __import__("datetime").datetime.now(__import__("datetime").timezone.utc).isoformat(),
         "files": len(files),
         "seed_count": len(seeds),
         "namespace": "https://frontend-production-assets.b-cdn.net",
