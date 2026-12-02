@@ -1,5 +1,12 @@
 # Changelog
 
+## JanitorKit 2.0.3 — 2026-12-02 (larger text documents)
+
+- Inline text-document cap raised from 1 MiB / 120k chars to **10 MiB / 4M chars** (~1M tokens of
+  English). The byte cap is generous; the character cap is what maps onto a 1M-token context.
+  10 MB of raw text is ~2.5M tokens, so it would not fit a 1M context — 4M chars is the honest
+  ceiling. Larger attachments still show a clear rejection toast.
+
 ## JanitorKit 2.0.2 — 2026-12-02 (update-URL fix)
 
 - Fix the userscript `@updateURL`/`@downloadURL` case: GitHub raw URLs are case-sensitive and the

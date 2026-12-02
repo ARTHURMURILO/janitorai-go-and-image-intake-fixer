@@ -32,11 +32,13 @@ const FILE_EXT = /\.(pdf|txt|md|docx?|csv|json|epub)(\?|$)/i;
 
 // Readable text documents are read in the browser and injected as inline
 // text (wrapped), so they need no bridge upload and survive on vanilla
-// JanitorAI. Capped so a stray log file cannot blow up the chat context.
+// JanitorAI. Byte cap is generous; the character cap is the one that matters:
+// ~4M chars of English is roughly 1M tokens (a 1M-token context), and bigger
+// documents would just fail in providers with smaller contexts.
 const TEXT_EXT = /\.(txt|text|md|markdown|mdx|csv|tsv|json|jsonl|ndjson|ya?ml|xml|html?|log|ini|toml|cfg|conf|env|py|ipynb|js|mjs|cjs|ts|tsx|jsx|rs|go|rb|php|java|kt|kts|c|h|cc|cpp|cxx|hpp|cs|swift|lua|sh|bash|zsh|fish|ps1|bat|sql|r|pl|pm|tex|srt|vtt|nfo)$/i;
 const TEXT_ACCEPT = '.txt,.text,.md,.markdown,.mdx,.csv,.tsv,.json,.jsonl,.yaml,.yml,.xml,.html,.htm,.log,.ini,.toml,.cfg,.conf,.env,.py,.ipynb,.js,.mjs,.cjs,.ts,.tsx,.jsx,.rs,.go,.rb,.php,.java,.kt,.c,.h,.cc,.cpp,.cxx,.hpp,.cs,.swift,.lua,.sh,.bash,.zsh,.fish,.ps1,.bat,.sql,.r,.pl,.tex,.srt,.vtt';
-const DOC_MAX_BYTES = 1024 * 1024;
-const DOC_MAX_CHARS = 120_000;
+const DOC_MAX_BYTES = 10 * 1024 * 1024;
+const DOC_MAX_CHARS = 4_000_000;
 const DOC_OPEN = '<<<BEGIN DOCUMENT>>>';
 const DOC_CLOSE = '<<<END DOCUMENT>>>';
 const DOC_RE = /\[\[Attached document: ([^\]\n]+)\]\]\n<<<BEGIN DOCUMENT>>>\n([\s\S]*?)\n<<<END DOCUMENT>>>/g;
@@ -240,12 +242,12 @@ async function attachDoc(file: File): Promise<void> {
   const name = safeName(file.name || 'document.txt');
   try {
     if (file.size > DOC_MAX_BYTES) {
-      toast(`"${name}" is too large for inline text (max 1 MB).`, 'error');
+      toast(`"${name}" is too large for inline text (max 10 MB).`, 'error');
       return;
     }
     const raw = await fileText(file);
     if (raw.length > DOC_MAX_CHARS) {
-      toast(`"${name}" has too much text (max ${Math.round(DOC_MAX_CHARS / 1000)}k characters).`, 'error');
+      toast(`"${name}" has too much text (max ${(DOC_MAX_CHARS / 1_000_000).toFixed(0)}M characters ≈ 1M tokens).`, 'error');
       return;
     }
     if (!raw.trim()) { toast(`"${name}" is empty.`, 'warn'); return; }
