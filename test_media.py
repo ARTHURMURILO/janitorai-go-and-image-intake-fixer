@@ -138,6 +138,17 @@ parts = out["messages"][0]["content"]
 check("media part appended to list content", n == 1 and any(p.get("type") == "file" for p in parts), parts)
 check("existing image part untouched", any(p.get("type") == "image_url" for p in parts), parts)
 
+print("5b) IMAGE_INTAKE=0 does not disable media kinds")
+m.IMAGE_INTAKE = False
+try:
+    payload = {"model": "m", "messages": [{"role": "user",
+        "content": "[audio](https://cdn.example/voice.wav)"}]}
+    out, n = run(payload)
+    check("audio converts while images are off", n == 1 and any(
+        p.get("type") == "input_audio" for p in parts_of(out)), (n, out))
+finally:
+    m.IMAGE_INTAKE = True
+
 print("6) store accepts enabled media extensions and serves them safely")
 name, mime, total = m._persist_image_bytes([PDF], "user-notes.pdf")
 check("pdf stored with pdf extension", name.endswith(".pdf"), name)

@@ -1,5 +1,27 @@
 # Changelog
 
+## Zen 3.0.1 + JanitorKit 2.0.0 review fixes — 2026-12-02
+
+From the independent review (`docs/reviews/2026-12-02-review.md`):
+- **Streamed 401s now get the in-chat explanation** in both the Rust companion and Python 2.12:
+  a 4xx on a streaming chat request is buffered, redacted and enriched before being returned
+  (verified live: `stream:true` + wrong key → JSON `[zen: routed to opencode …]` with 401).
+- **Composer actions remount** after React replaces the control row (was a permanent loss of the
+  attach/Zen buttons); the chip strip no longer rebuilds ~3×/s (signature-gated), attachments and
+  blob caches are cleared on chat navigation, uploads cancelled by removal no longer re-insert, and
+  the image blob cache is byte-capped.
+- **Manual bridge recovery**: the Zen sheet now has a Bridge URL field + Save & verify, plus Forget;
+  a fresh device is recoverable even when the page tap is blocked.
+- **TypeScript actually typechecks now** (`src/globals.d.ts`, `npm run typecheck`, wired into
+  `npm test`); 12 jsdom tests including remount and manual-bridge coverage.
+- a11y/UX: inline references keep their text, chip buttons are 28px targets, modal Escape restores
+  focus, lightbox has a labelled dialog + close button, error toasts are `role=alert`; route-harness
+  test cost is visible copy; audio picker accepts only wav/mp3.
+- Bridge: `IMAGE_INTAKE=0` no longer disables audio/files; capabilities `store.open` is honest;
+  `X-Zen-Intake` is actually emitted; bridge-internal headers are never forwarded upstream; redirect
+  hops are SSRF-revalidated even for the bridge's own host; previously stored media keeps serving
+  when a kind is disabled; Python 2.12 staged on the server for rollback.
+
 ## Zen companion 3.0.0 (Rust) — 2026-12-02
 
 - **Cut over on the live server**: the tunnel now points at the Rust `zen` companion

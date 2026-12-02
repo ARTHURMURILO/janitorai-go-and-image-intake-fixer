@@ -5,7 +5,6 @@ __pycache__/
 
 # Node (render smoke test dev dependency)
 node_modules/
-package-lock.json
 
 # Local secrets / real hostnames — never commit
 start-zen-proxy.local.sh

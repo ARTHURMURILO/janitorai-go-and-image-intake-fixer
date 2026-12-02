@@ -50,7 +50,7 @@ from datetime import datetime, timezone
 import requests
 from flask import Flask, Response, request as flask_req
 
-VERSION = "2.11"
+VERSION = "2.12"
 PORT = int(os.environ.get("PORT", sys.argv[1] if len(sys.argv) > 1 else 8081))
 PROXY_UA = os.environ.get("PROXY_USER_AGENT", "janitorai-bridge/" + VERSION)
 SESSION_FILE = os.environ.get(
@@ -282,8 +282,16 @@ def _store_mime_map():
     return m
 
 
+_ALL_STORE_MIME = {}
+_ALL_STORE_MIME.update(_IMG_MIME_BY_EXT)
+_ALL_STORE_MIME.update(_AUDIO_MIME_BY_EXT)
+_ALL_STORE_MIME.update(_FILE_MIME_BY_EXT)
+
+
 def _safe_store_name_re():
-    exts = "|".join(re.escape(e.lstrip(".")) for e in sorted(_store_mime_map()))
+    # Serving accepts every extension we have ever stored; upload gating is
+    # separate (_store_mime_map), so disabling a media kind never 404s old links.
+    exts = "|".join(re.escape(e.lstrip(".")) for e in sorted(_ALL_STORE_MIME))
     return re.compile(r"^\d{10}-[0-9a-f]{10}\.(?:" + exts + r")$")
 
 # --- self-hosted image store (the "own server" attachment pipeline) ---------
@@ -419,6 +427,14 @@ _IMG_FETCH_HEADERS = {
 }
 
 
+def _is_loopback_url(url):
+    try:
+        host = (urllib.parse.urlsplit(url).hostname or "").lower()
+        return host in ("127.0.0.1", "localhost", "::1")
+    except ValueError:
+        return False
+
+
 def _host_allowed(url):
     m = re.match(r"https?://([^/?#]+)/", url + "/")
     if not m:
@@ -546,7 +562,8 @@ def fetch_image_data_url(url):
         hops = 0
         while r.is_redirect and hops < 3:
             nxt = urllib.parse.urljoin(fetch_url, r.headers.get("Location", ""))
-            if not own_host and not _is_fetchable_public_url(nxt):
+            if not _is_fetchable_public_url(nxt) and not (
+                    own_host and _is_loopback_url(nxt)):
                 raise RuntimeError("redirect to non-public target blocked")
             fetch_url = nxt
             hops += 1
@@ -646,7 +663,8 @@ def fetch_media_bytes(url, max_bytes=None):
         hops = 0
         while r.is_redirect and hops < 3:
             nxt = urllib.parse.urljoin(fetch_url, r.headers.get("Location", ""))
-            if not own_host and not _is_fetchable_public_url(nxt):
+            if not _is_fetchable_public_url(nxt) and not (
+                    own_host and _is_loopback_url(nxt)):
                 raise RuntimeError("redirect to non-public target blocked")
             fetch_url = nxt
             hops += 1
@@ -928,12 +946,13 @@ def transform_chat_payload(parsed):
 
 def maybe_transform_body(body_bytes, path):
     """Fast-path body transform for chat-completions payloads."""
-    if not IMAGE_INTAKE or not body_bytes:
+    if not body_bytes:
         return body_bytes, 0
     decoded = body_bytes.decode("utf-8", "ignore")
     wants_media = ((MEDIA_AUDIO and "[audio" in decoded.lower())
                    or (MEDIA_FILES and "[file" in decoded.lower()))
-    if "![" not in decoded and not IMG_BARE_RE.search(decoded) and not wants_media:
+    wants_images = IMAGE_INTAKE and ("![" in decoded or bool(IMG_BARE_RE.search(decoded)))
+    if not wants_images and not wants_media:
         return body_bytes, 0
     try:
         parsed = json.loads(body_bytes)
@@ -941,7 +960,7 @@ def maybe_transform_body(body_bytes, path):
         return body_bytes, 0
     if not (isinstance(parsed, dict) and isinstance(parsed.get("messages"), list)):
         return body_bytes, 0
-    n = transform_chat_payload(parsed)
+    n = transform_chat_payload(parsed) if IMAGE_INTAKE else 0
     n_media = _transform_media(parsed)
     if n == 0 and n_media == 0:
         return body_bytes, 0
@@ -1096,7 +1115,8 @@ def build_upstream_headers(provider_key, neutral=False):
                   "x-real-ip", "forwarded"):
             continue
         # Bridge-internal routing headers must not travel downstream.
-        if lk in ("x-zen-forward-origin", "x-upstream", "x-zen-upstream"):
+        if lk in ("x-zen-forward-origin", "x-upstream", "x-zen-upstream",
+                  "x-zen-debug-token", "x-upload-token", "x-zen-admin-token"):
             continue
         # Forward: auth, content negotiation, all x-*, anthropic/openai namespaced headers.
         if lk in ("authorization", "content-type", "accept",
@@ -1888,6 +1908,12 @@ def _persist_image_bytes(raw_chunks, orig_name):
     return name, mime, total
 
 
+def _store_open():
+    """True when uploads need no token (env unset/off/open/none)."""
+    mode = os.environ.get("IMAGE_UPLOAD_TOKEN", "").strip().lower()
+    return mode in ("", "off", "0", "false", "no", "none", "open")
+
+
 def _img_upload_response(name, total):
     path = "/img/" + name
     url = (IMAGE_PUBLIC_HOST if IMAGE_PUBLIC_HOST else "") + path
@@ -2000,7 +2026,7 @@ def img_get(name):
     except (OSError, ValueError):
         pass
     if not mime:
-        mime = _store_mime_map().get(p.suffix.lower(), "application/octet-stream")
+        mime = _ALL_STORE_MIME.get(p.suffix.lower(), "application/octet-stream")
     headers = _static_headers()
     headers["X-Content-Type-Options"] = "nosniff"
     return Response(p.read_bytes(), status=200, content_type=mime,
@@ -2035,8 +2061,7 @@ def capabilities():
             "max_files": MEDIA_MAX_FILES,
             "last_n": IMAGE_INTAKE_LAST_N,
         },
-        "store": {"open": os.environ.get("IMAGE_UPLOAD_TOKEN", "").lower()
-                  in ("", "off", "0", "false", "no")},
+        "store": {"open": _store_open()},
     })
 
 
@@ -2306,6 +2331,50 @@ def proxy_passthrough(path=""):
             h.update(_zen_headers(req_id, slot_label, reason, keyfp,
                                   up.status_code))
             h["Content-Type"] = up_ct
+            h["X-Zen-Intake"] = str(n_images)
+
+            # 2.12: real chat traffic streams. An upstream 4xx error on a
+            # streaming request is small JSON, so buffer it and enrich it —
+            # otherwise the in-chat 401 loses the routing explanation (the
+            # exact gap the 2026-12-02 incident exposed).
+            if up.status_code >= 400:
+                try:
+                    err_raw = b""
+                    for chunk in up.iter_content(65536):
+                        if chunk:
+                            err_raw += chunk
+                            if len(err_raw) >= 65536:
+                                break
+                except Exception:
+                    err_raw = b""
+                out = err_raw
+                if ERROR_ENRICH:
+                    looks_json = ("json" in up_ct.lower()
+                                  or err_raw.lstrip()[:1] == b"{")
+                    if looks_json:
+                        try:
+                            parsed_err = json.loads(err_raw)
+                            parsed_err = enrich_error_object(
+                                parsed_err, slot_label, reason, model, keyfp,
+                                up.status_code, req_id, url, suffix)
+                            out = json.dumps(parsed_err).encode()
+                            h["Content-Type"] = "application/json"
+                        except (json.JSONDecodeError, UnicodeDecodeError):
+                            pass
+                entry.update({
+                    "duration_ms": int((time.time() - t0) * 1000),
+                    "upstream_status": up.status_code,
+                    "upstream_content_type": up_ct,
+                    "upstream_body": redact_text(out),
+                })
+                entry["hints"] = error_hints(slot_label, reason, model, keyfp,
+                                             up.status_code, suffix)
+                log.warning("req=%s <- %d %s (stream error buffered, %.1fs) "
+                            "hints=%s", req_id, up.status_code, url,
+                            time.time() - t0, "; ".join(entry["hints"]) or "-")
+                _maybe_record_last_401(entry)
+                diag_record(entry)
+                return Response(out, status=up.status_code, headers=h)
 
             def generate():
                 captured = bytearray()
@@ -2403,6 +2472,7 @@ def proxy_passthrough(path=""):
             h["Content-Type"] = ct
         h.update(_zen_headers(req_id, slot_label, reason, keyfp,
                               up.status_code))
+        h["X-Zen-Intake"] = str(n_images)
         if up.status_code >= 400:
             log.warning("req=%s <- %d %s (%db, %.1fs) hints=%s", req_id,
                         up.status_code, url, len(out), time.time() - t0,

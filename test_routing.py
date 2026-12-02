@@ -223,6 +223,25 @@ check("stream slot header", r.headers.get("X-Zen-Slot") == "opencode")
 data = r.get_data()
 check("stream body forwarded", b"[DONE]" in data, data[-40:])
 
+# 9b. a *streamed* 401 is buffered and enriched (real chat traffic streams)
+print("9b) streaming 401 error enrichment")
+_calls.clear()
+_queue.clear()
+_queue.append(FakeResponse(401, json.dumps({
+    "error": {"type": "authentication_error", "message": "Invalid credential"}}),
+    {"content-type": "application/json"},
+    chunks=[json.dumps({"error": {"type": "authentication_error",
+                                  "message": "Invalid credential"}}).encode()]))
+r = call_proxy("/v1/chat/completions",
+               {"model": "mimo-v2.6-flash", "stream": True,
+                "messages": [{"role": "user", "content": "hi"}]})
+body = r.get_data(as_text=True)
+check("stream 401 stays 401", r.status_code == 401, r.status_code)
+check("stream 401 is JSON", "application/json" in r.headers.get("Content-Type", ""),
+      r.headers.get("Content-Type"))
+check("stream 401 gets route context", "[zen:" in body and "opencode" in body, body)
+check("stream 401 keeps upstream message", "Invalid credential" in body, body)
+
 # 10. error enrichment can be turned off (raw passthrough)
 print("10) ZEN_ERROR_ENRICH=0 passthrough")
 _calls.clear()

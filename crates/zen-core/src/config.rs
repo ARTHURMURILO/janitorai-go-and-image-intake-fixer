@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-pub const VERSION: &str = "3.0.0";
+pub const VERSION: &str = "3.0.1";
 
 pub const DEFAULT_OPENCODE_URL: &str = "https://opencode.ai/zen/go/v1";
 pub const DEFAULT_HEMMINGWAY_URL: &str = "https://hemmingway.io/v1";

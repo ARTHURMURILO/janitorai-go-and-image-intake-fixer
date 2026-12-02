@@ -472,6 +472,39 @@ impl ProxyEngine {
         }
 
         if wants_stream {
+            // Real chat traffic streams; a 4xx error body is small JSON and
+            // must still get the in-chat [zen: ...] routing explanation.
+            if status.as_u16() >= 400 && response.is_some() {
+                let response = response.take().expect("error response present");
+                let too_large = content_type_of(&upstream_headers)
+                    .to_ascii_lowercase()
+                    .contains("text/event-stream");
+                if !too_large {
+                    match response.bytes().await {
+                        Ok(raw) => {
+                            return self.finish_buffered(
+                                started,
+                                entry,
+                                req_id,
+                                slot_name,
+                                reason,
+                                keyfp,
+                                status,
+                                &upstream_headers,
+                                raw,
+                                &model,
+                                &suffix,
+                                &upstream_url,
+                            );
+                        }
+                        Err(e) => {
+                            return self.transport_error_from_reqwest(
+                                started, entry, req_id, slot_name, reason, keyfp, e,
+                            );
+                        }
+                    }
+                }
+            }
             if let Some((_, _, bytes)) = preconsumed {
                 // The 400 body was consumed for the retry check; return it
                 // verbatim with stream-style headers (Python behaves likewise).

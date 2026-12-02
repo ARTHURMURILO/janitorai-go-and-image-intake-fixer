@@ -6,7 +6,7 @@ import { installTap, tapNonce } from './tap.js';
 import { bridgeBase, verifyAndLearn, refreshCapabilities, ensureToken, autoBind, health, probeLocalStorage } from './bridge.js';
 import { isChatPage, schedule, onRouteChange } from './dom.js';
 import { injectStyles, toast } from './ui.js';
-import { ensureComposerUi, scanMessages, bindDragDrop, bindPaste, ensureRouteHarness, openZenSheet, noteProxyFailure, noteNet, rescanAll, attachFiles, attachmentsSnapshot, setBridgeDot, capturePageMap, downloadCapture } from './features.js';
+import { ensureComposerUi, scanMessages, bindDragDrop, bindPaste, ensureRouteHarness, openZenSheet, noteProxyFailure, noteNet, rescanAll, attachFiles, attachmentsSnapshot, setBridgeDot, capturePageMap, downloadCapture, resetAttachments } from './features.js';
 
 const VERSION = gmInfoVersion();
 let lastKey = '';
@@ -27,7 +27,7 @@ function boot(): void {
   bindPaste();
   bindDragDrop();
   wireObservers();
-  onRouteChange(() => rescanAll());
+  onRouteChange(() => { resetAttachments(); rescanAll(); });
   subscribe(() => { /* settings changed: cheap rescan */ schedule(() => { ensureComposerUi(); ensureRouteHarness(); }); });
 
   schedule(() => { ensureComposerUi(); scanMessages(); ensureRouteHarness(); }, 300);
@@ -68,7 +68,6 @@ function bindDiscovery(): void {
     if (ok) {
       setBridgeDot('ok');
       toast('Zen bridge discovered and verified', 'info');
-      installTap(bridgeBase());
     }
   }) as EventListener);
 

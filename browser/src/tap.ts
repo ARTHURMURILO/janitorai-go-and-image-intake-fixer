@@ -33,6 +33,8 @@ function pageTap(NONCE: string, GEN: number, BRIDGE: string): void {
   const w = window as any;
   if (w.__zenGen === GEN) return;
   w.__zenGen = GEN;
+  if (w.__zenTapVersion === 2 && typeof w.fetch === 'function') return;
+  w.__zenTapVersion = 2;
   const EVT = 'zk:bridge-url';
   const AUTH = 'zk:auth';
   const ROUTE = 'zk:route';
@@ -151,7 +153,7 @@ function pageTap(NONCE: string, GEN: number, BRIDGE: string): void {
     try {
       (this as any).__zen = (this as any).__zen || {};
       (this as any).__zen.started = Date.now();
-      addEventListener('loadend', () => {
+      this.addEventListener('loadend', () => {
         const meta = (this as any).__zen || {};
         net(String(meta.url || ''), String(meta.method || 'POST'), this.status, null, Date.now() - (meta.started || Date.now()));
         if (this.status >= 400) fail(String(meta.url || ''), String(meta.method || 'POST'), this.status, null);

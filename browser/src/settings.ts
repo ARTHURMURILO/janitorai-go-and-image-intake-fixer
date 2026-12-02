@@ -48,8 +48,10 @@ const listeners = new Set<(s: ZenSettings) => void>();
 function clone<T>(v: T): T { return JSON.parse(JSON.stringify(v)); }
 
 function gmGet(k: string, d: string): string {
-  try { return typeof GM_getValue === 'function' ? GM_getValue(k, d) : (localStorage.getItem(k) ?? d); }
-  catch { return d; }
+  try {
+    const v = typeof GM_getValue === 'function' ? GM_getValue(k, d) : (localStorage.getItem(k) ?? d);
+    return typeof v === 'string' ? v : d;
+  } catch { return d; }
 }
 function gmSet(k: string, v: string): void {
   try { if (typeof GM_setValue === 'function') GM_setValue(k, v); else localStorage.setItem(k, v); }

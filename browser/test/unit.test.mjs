@@ -143,7 +143,8 @@ test('4) inline rendering: images become figures, audio and files become cards, 
   assert.ok(cards.some((t) => /rain\.mp3/.test(t)), 'audio card rendered');
   assert.ok(cards.some((t) => /notes\.pdf/.test(t)), 'file card rendered');
   const anchorEl = [...w.document.querySelectorAll('a[href*="mock-1.png"]')][0];
-  assert.ok(anchorEl.classList.contains('zk-inline-ref'), 'original link turned into an inline reference icon');
+  assert.ok(anchorEl.classList.contains('zk-inline-ref'), 'original link turned into an inline reference');
+  assert.match(anchorEl.textContent || '', /Image/, 'inline reference keeps the link words');
   dom.window.close();
 });
 
@@ -234,5 +235,40 @@ test('10) bridge auto-learn: page traffic to a proxy origin is verified and pinn
   w.fetch('https://my-tunnel.ngrok-free.dev/v1/chat/completions', { method: 'POST', body: '{}' }).catch(() => {});
   await waitFor(() => w.JanitorZen.state().bridge === 'https://my-tunnel.ngrok-free.dev', 4000, 'learned bridge');
   assert.equal(w.JanitorZen.state().bridgePinned, true, 'learned bridge pinned');
+  dom.window.close();
+});
+
+test('11) composer buttons remount after React replaces the controls row', async () => {
+  const { w, dom } = await boot();
+  const actions = await waitFor(() => w.document.querySelector('[data-zen="composer-actions"]'), 3000, 'actions');
+  assert.ok(actions, 'initially mounted');
+  const left = actions.parentElement;
+  left.innerHTML = '<button class="control-btn" id="persona-btn">BOB</button>'; // simulate React re-render
+  assert.equal(w.document.querySelector('[data-zen="composer-actions"]'), null, 'wiped by re-render');
+  await waitFor(() => w.document.querySelector('[data-zen="composer-actions"]'), 4000, 'remount');
+  assert.ok(w.document.querySelector('[data-zen="composer-actions"]').closest('[class*="_controlsLeft_"]'),
+    'remounted inside the control row');
+  dom.window.close();
+});
+
+test('12) manual bridge URL is a recovery path when auto-learn cannot run', async () => {
+  const freshStore = { 'zen.settings.v2': JSON.stringify({
+    schema: 2, debug: false,
+    bridge: { base: '', manual: false, pinned: false },
+    auth: { token: '', storeOpen: false },
+    ui: { placement: 'auto', previews: true },
+    kinds: { image: true, audio: false, file: false }, caps: null, diag: [],
+  }) };
+  const { w, dom } = await boot({ store: freshStore });
+  await waitFor(() => w.JanitorZen, 3000, 'api');
+  assert.equal(w.JanitorZen.state().bridge, '');
+  w.JanitorZen.openSettings();
+  const input = await waitFor(() => w.document.querySelector('input[aria-label="Zen bridge URL"]'), 2000, 'bridge field');
+  input.value = 'https://manual-tunnel.example';
+  const save = [...w.document.querySelectorAll('.zk-panel button')].find((b) => /Save & verify/.test(b.textContent || ''));
+  assert.ok(save, 'save button present');
+  save.click();
+  await waitFor(() => w.JanitorZen.state().bridge === 'https://manual-tunnel.example', 4000, 'manual bridge saved');
+  assert.equal(w.JanitorZen.state().bridgePinned, true, 'manual bridge pinned');
   dom.window.close();
 });

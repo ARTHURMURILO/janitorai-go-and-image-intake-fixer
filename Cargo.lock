@@ -2788,7 +2788,7 @@ dependencies = [
 
 [[package]]
 name = "zen-cli"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -2805,7 +2805,7 @@ dependencies = [
 
 [[package]]
 name = "zen-core"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "axum",
  "base64 0.22.1",
@@ -2833,7 +2833,7 @@ dependencies = [
 
 [[package]]
 name = "zen-server"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "anyhow",
  "axum",

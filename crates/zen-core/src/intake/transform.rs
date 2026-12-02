@@ -350,6 +350,7 @@ pub async fn transform_chat_payload(
             // consume budget, leave the link in the text.
             if (r.kind == MediaKind::Audio && !cfg.media_audio)
                 || (r.kind == MediaKind::File && !cfg.media_files)
+                || (r.kind == MediaKind::Image && !cfg.image_intake)
                 || r.kind == MediaKind::Video
             {
                 let reason = match r.kind {
@@ -430,11 +431,16 @@ pub async fn maybe_transform_body(
     body: &[u8],
     path: &str,
 ) -> IntakeResult {
-    if !cfg.image_intake || body.is_empty() {
+    if body.is_empty() {
         return IntakeResult::unchanged(body);
     }
     let decoded = String::from_utf8_lossy(body);
-    if !decoded.contains("![") && !contains_media_ref(&decoded) {
+    let lower = decoded.to_ascii_lowercase();
+    let wants_images = cfg.image_intake && (decoded.contains("![") || contains_media_ref(&decoded));
+    let wants_media = (cfg.media_audio && lower.contains("[audio"))
+        || (cfg.media_files && lower.contains("[file"));
+    // Image-only intake can be switched off while audio/file links stay enabled.
+    if !wants_images && !wants_media {
         return IntakeResult::unchanged(body);
     }
     let Ok(mut parsed) = serde_json::from_slice::<Value>(body) else {

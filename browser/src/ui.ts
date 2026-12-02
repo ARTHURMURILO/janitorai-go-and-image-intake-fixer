@@ -46,7 +46,7 @@ export function toast(msg: string, kind: 'info' | 'warn' | 'error' = 'info', ms 
   const host = root();
   const t = document.createElement('div');
   t.className = `zk-toast zk-toast-${kind}`;
-  t.setAttribute('role', 'status');
+  t.setAttribute('role', kind === 'error' ? 'alert' : 'status');
   t.textContent = msg;
   host.appendChild(t);
   requestAnimationFrame(() => t.classList.add('zk-in'));
@@ -85,7 +85,7 @@ export function modal(opts: { title: string; body: HTMLElement; width?: number; 
   panel.append(head, body);
   backdrop.appendChild(panel);
   host.appendChild(backdrop);
-  const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeModal(); };
+  const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') closeFn(); };
   const closeModal = () => {
     document.removeEventListener('keydown', onKey, true);
     backdrop.remove();
@@ -106,10 +106,12 @@ export function modal(opts: { title: string; body: HTMLElement; width?: number; 
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
   };
   panel.addEventListener('keydown', onTab, true);
+  let closeFn: () => void = closeModal;
   document.addEventListener('keydown', onKey, true);
   requestAnimationFrame(() => { backdrop.classList.add('zk-open'); focusables()[0]?.focus(); });
   const originalClose = closeModal;
   const wrappedClose = () => { panel.removeEventListener('keydown', onTab, true); previouslyFocused?.focus?.(); originalClose(); };
+  closeFn = wrappedClose;
   close.removeEventListener('click', closeModal);
   close.addEventListener('click', wrappedClose);
   backdrop.removeEventListener('click', closeModal as any);
@@ -166,7 +168,7 @@ const CSS = `
 .zk-chip .zk-chip-meta{display:flex;flex-direction:column;min-width:0;gap:1px}
 .zk-chip .zk-chip-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .zk-chip .zk-chip-state{opacity:.65;font-size:10px}
-.zk-chip .zk-chip-x,.zk-chip .zk-chip-retry{background:transparent;border:0;color:inherit;opacity:.6;cursor:pointer;padding:2px;border-radius:4px;display:flex}
+.zk-chip .zk-chip-x,.zk-chip .zk-chip-retry{background:transparent;border:0;color:inherit;opacity:.6;cursor:pointer;padding:0;border-radius:4px;display:flex;align-items:center;justify-content:center;min-width:28px;min-height:28px}
 .zk-chip .zk-chip-x:hover,.zk-chip .zk-chip-retry:hover{opacity:1;background:rgba(255,255,255,.08)}
 .zk-chip.zk-uploading{border-style:dashed}
 .zk-chip.zk-uploading::after{content:"";position:absolute;left:0;bottom:0;height:2px;width:40%;background:var(--colour-purple-500,#8b5cf6);animation:zk-slide 1.1s ease-in-out infinite}
@@ -227,12 +229,16 @@ const CSS = `
 .zk-media .zk-media-time{font-variant-numeric:tabular-nums;font-size:11px;opacity:.65;min-width:30px}
 .zk-media .zk-media-open{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:6px;color:inherit;opacity:.6}
 .zk-media .zk-media-open:hover{opacity:1;background:rgba(255,255,255,.08)}
-.zk-inline-ref{display:inline-flex;align-items:center;justify-content:center;width:17px;height:17px;border-radius:4px;background:color-mix(in srgb,var(--colour-text,#ececec) 10%,transparent);color:var(--colour-thinking-purple,#ad7bf9);vertical-align:-3px;text-decoration:none;margin:0 1px}
+.zk-inline-ref{display:inline-flex;align-items:center;gap:3px;width:auto;height:18px;padding:0 5px;border-radius:4px;background:color-mix(in srgb,var(--colour-text,#ececec) 10%,transparent);color:var(--colour-thinking-purple,#ad7bf9);vertical-align:-3px;text-decoration:none;margin:0 1px;font-size:12px;line-height:1}
+.zk-inline-ref .zk-icon{flex:0 0 11px}
+.zk-ref-label{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .zk-inline-ref:hover{background:rgba(255,255,255,.14)}
 .zk-attachments{display:flex;flex-wrap:wrap;align-items:flex-start;gap:.4rem;margin:.4rem 0 .2rem}
 .zk-fig{display:block;margin:0;max-width:min(100%,460px)}
 .zk-fig img{display:block;max-width:100%;max-height:min(52vh,420px);width:auto;height:auto;object-fit:contain;border-radius:10px;border:1px solid color-mix(in srgb,var(--colour-text,#ececec) 12%,transparent);cursor:zoom-in}
 .zk-lightbox{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.86);padding:24px;cursor:zoom-out}
+.zk-lightbox-x{position:fixed;top:calc(14px + env(safe-area-inset-top));right:max(14px,env(safe-area-inset-right));width:40px;height:40px;border-radius:50%;border:1px solid rgba(255,255,255,.22);background:rgba(24,24,32,.92);color:#fff;display:flex;align-items:center;justify-content:center;cursor:pointer;z-index:2147483001}
+.zk-lightbox-x:focus-visible{outline:2px solid var(--colour-purple-500,#8b5cf6);outline-offset:2px}
 .zk-lightbox img{max-width:min(94vw,1400px);max-height:88vh;object-fit:contain;border-radius:12px}
 @media (prefers-reduced-motion:reduce){.zk-root *{animation:none!important;transition:none!important}}
 `;

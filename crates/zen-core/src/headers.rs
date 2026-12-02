@@ -38,7 +38,14 @@ pub const GENERIC_UA_SUBSTRINGS: &[&str] = &[
 ];
 
 /// Headers the bridge itself uses for routing; they must not travel.
-const INTERNAL_HEADERS: &[&str] = &["x-zen-forward-origin", "x-upstream", "x-zen-upstream"];
+const INTERNAL_HEADERS: &[&str] = &[
+    "x-zen-forward-origin",
+    "x-upstream",
+    "x-zen-upstream",
+    "x-zen-debug-token",
+    "x-upload-token",
+    "x-zen-admin-token",
+];
 
 /// Client network details that must never leak to the provider.
 const PRIVACY_HEADERS: &[&str] = &[
@@ -264,7 +271,7 @@ mod tests {
         ]);
         let out = build_upstream_headers(
             &slot(),
-            "janitorai-bridge/3.0.0",
+            "janitorai-bridge/3.0.1",
             false,
             &h,
             b"",
@@ -303,6 +310,9 @@ mod tests {
             "x-zen-forward-origin",
             "x-upstream",
             "x-zen-upstream",
+            "x-zen-debug-token",
+            "x-upload-token",
+            "x-zen-admin-token",
             "host",
             "content-length",
             "transfer-encoding",
@@ -322,7 +332,7 @@ mod tests {
     fn ua_override_and_tagging() {
         let out = build_upstream_headers(
             &slot(),
-            "janitorai-bridge/3.0.0",
+            "janitorai-bridge/3.0.1",
             false,
             &headers(&[("User-Agent", "python-requests/2.31")]),
             b"",
@@ -331,13 +341,13 @@ mod tests {
         );
         assert_eq!(
             out.headers.get("user-agent").unwrap().to_str().unwrap(),
-            "janitorai-bridge/3.0.0 (OpenCode-Go-Compatible)"
+            "janitorai-bridge/3.0.1 (OpenCode-Go-Compatible)"
         );
 
         let real_ua = "Mozilla/5.0 (X11; Linux x86_64) Gecko/20100101 Firefox/130.0";
         let out = build_upstream_headers(
             &slot(),
-            "janitorai-bridge/3.0.0",
+            "janitorai-bridge/3.0.1",
             false,
             &headers(&[("User-Agent", real_ua)]),
             b"",

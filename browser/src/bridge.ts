@@ -1,6 +1,6 @@
 // Zen bridge client: discovery, health, capabilities, token, upload, route preview/test.
 
-import { gmXhr, GM_xmlhttpRequest, hasGM } from './gm.js';
+import { gmXhr, hasGM } from './gm.js';
 import { get, patch, logDiag } from './settings.js';
 
 export interface UploadResult { url: string; id: string; size: number; dedup?: boolean }
@@ -220,4 +220,4 @@ export async function probeLocalStorage(): Promise<boolean> {
   return false;
 }
 
-export { hasGM, GM_xmlhttpRequest };
+export { hasGM };

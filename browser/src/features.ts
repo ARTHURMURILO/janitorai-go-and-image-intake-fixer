@@ -19,6 +19,7 @@ const byMarkdown = new Map<string, string>(); // markdown -> attachment id
 let lastFailure: any = null;
 const netJournal: any[] = [];
 let composerMounted = false;
+let actionsWrap: HTMLElement | null = null;
 let fallbackEl: HTMLElement | null = null;
 let harness: HTMLElement | null = null;
 
@@ -60,7 +61,7 @@ export function ensureComposerUi(): void {
   if (!isChatPage()) { removeComposerUi(); return; }
   const c = composer();
   if (!c.row || !c.inner) { maybeFallback(); return; }
-  if (!composerMounted) {
+  if (!actionsWrap || !actionsWrap.isConnected) {
     const wrap = el('div', 'zk-composer-actions');
     wrap.setAttribute('data-zen', 'composer-actions');
     const attach = button('', { icon: 'paperclip', title: 'Attach image, audio or file', kind: 'ghost' });
@@ -74,10 +75,13 @@ export function ensureComposerUi(): void {
     wrap.append(attach, zen);
     const leftHost = c.left || c.row;
     leftHost.insertBefore(wrap, leftHost.firstChild);
+    actionsWrap = wrap;
     composerMounted = true;
     updateBridgeDot();
     removeFallback();
     logDiag('ui', 'info', 'composer actions mounted');
+  } else {
+    composerMounted = true;
   }
   ensureChipsHost(c.inner);
   renderChips();
@@ -107,11 +111,22 @@ function updateBridgeDot(): void {
 }
 
 function removeComposerUi(): void {
-  if (composerMounted) {
-    $('[data-zen="composer-actions"]')?.remove();
-    $('[data-zen="chips"]')?.remove();
-    composerMounted = false;
+  actionsWrap?.remove();
+  actionsWrap = null;
+  $('[data-zen="chips"]')?.remove();
+  composerMounted = false;
+}
+
+export function resetAttachments(): void {
+  for (const rec of attachments.values()) {
+    if (rec.previewUrl) { try { URL.revokeObjectURL(rec.previewUrl); } catch { /* ignore */ } }
   }
+  attachments.clear();
+  byMarkdown.clear();
+  for (const url of imageBlob.values()) { try { URL.revokeObjectURL(url); } catch { /* ignore */ } }
+  imageBlob.clear();
+  blobBytes = 0;
+  lastFailure = null;
 }
 
 function maybeFallback(): void {
@@ -153,7 +168,7 @@ function pickFiles(): void {
   }
   const caps = get().caps?.features || {};
   const accepts: string[] = ['image/png', 'image/jpeg', 'image/webp', 'image/gif'];
-  if (caps.audio || get().kinds.audio) accepts.push('audio/*');
+  if (caps.audio || get().kinds.audio) accepts.push('audio/wav', 'audio/x-wav', 'audio/mpeg');
   if (caps.files || get().kinds.file) accepts.push('application/pdf', 'text/plain', '.md', '.txt', '.csv', '.json');
   fileInput.accept = accepts.join(',');
   fileInput.click();
@@ -191,6 +206,7 @@ async function doUpload(rec: Attachment): Promise<void> {
     const file = rec.file;
     if (!file) throw new Error('NO_FILE');
     const res = await upload(file);
+    if (!attachments.has(rec.id)) return; // removed while the upload was in flight
     rec.state = 'ready';
     rec.remoteUrl = res.url;
     rec.markdown = tokenFor(rec, res.url);
@@ -246,10 +262,13 @@ export function renderChips(): void {
   const c = composer();
   if (!c.inner) return;
   const host = ensureChipsHost(c.inner);
+  if (!host.getAttribute('aria-live')) {
+    host.setAttribute('aria-live', 'polite');
+    host.setAttribute('role', 'list');
+  }
   const text = editorText();
   const tokens = scanTokens(text);
   const inText = new Set(tokens.map((t) => t.url));
-  const pending = Array.from(attachments.values()).filter((r) => !r.remoteUrl || !inText.has(r.remoteUrl));
   // prune stale ready records whose markdown was removed from the editor
   for (const rec of Array.from(attachments.values())) {
     if (rec.state === 'ready' && rec.remoteUrl && !inText.has(rec.remoteUrl)) {
@@ -257,10 +276,18 @@ export function renderChips(): void {
       if (rec.markdown) byMarkdown.delete(rec.markdown);
     }
   }
+  const pending = Array.from(attachments.values()).filter((r) => !r.remoteUrl || !inText.has(r.remoteUrl));
   const items: Attachment[] = [...tokens.map(adoptToken), ...pending];
-  host.textContent = '';
+  const sig = items.map((r) => [r.id, r.kind, r.name, r.state, r.remoteUrl || ''].join('|')).join(';');
+  if (host.dataset.zkSig === sig) return;
+  host.dataset.zkSig = sig;
   host.classList.toggle('zk-has', items.length > 0);
-  for (const rec of items) host.appendChild(chipEl(rec));
+  host.textContent = '';
+  for (const rec of items) {
+    const chip = chipEl(rec);
+    chip.setAttribute('role', 'listitem');
+    host.appendChild(chip);
+  }
 }
 
 function chipEl(rec: Attachment): HTMLElement {
@@ -390,6 +417,8 @@ export function bindDragDrop(): void {
 // Inline rendering of attachments in messages
 // ---------------------------------------------------------------------------
 const imageBlob = new Map<string, string>();
+let blobBytes = 0;
+const MAX_BLOB_BYTES = 24 * 1024 * 1024;
 const MAX_ROWS = 12;
 
 export function scanMessages(): void {
@@ -430,11 +459,12 @@ function fillRow(body: HTMLElement): void {
     // below the message carries the actual media (no dangling words, no wide
     // images breaking the message's text flow).
     const kind = node.classList.contains('zk-fig') ? 'image' : (node.querySelector('.zk-media-play') ? 'audio' : 'file');
-    a.dataset.zkText = a.textContent || '';
+    const originalText = (a.textContent || '').trim();
+    a.dataset.zkText = originalText;
     a.classList.add('zk-inline-ref');
-    a.textContent = '';
-    a.innerHTML = svgIcon(kind === 'image' ? 'image' : kind === 'audio' ? 'audio' : 'file', 12);
-    a.title = (kind === 'image' ? 'image' : kind) + ' attachment';
+    a.innerHTML = svgIcon(kind === 'image' ? 'image' : kind === 'audio' ? 'audio' : 'file', 11)
+      + (originalText ? '<span class="zk-ref-label">' + escapeHtml(originalText) + '</span>' : '');
+    a.title = (kind === 'image' ? 'image' : kind) + ' attachment' + (originalText ? ': ' + originalText : '');
     nodes.push(node);
     count += 1;
   }
@@ -480,7 +510,13 @@ function loadBridgeImage(url: string, img: HTMLImageElement, onFail: () => void)
     if (!/^image\//i.test(ct)) throw new Error('not an image');
     const blobUrl = URL.createObjectURL(new Blob([r.bytes], { type: ct }));
     imageBlob.set(url, blobUrl);
-    while (imageBlob.size > 64) { const first = imageBlob.keys().next().value as string; URL.revokeObjectURL(imageBlob.get(first) as string); imageBlob.delete(first); }
+    blobBytes += r.bytes.byteLength;
+    while (imageBlob.size > 12 || blobBytes > MAX_BLOB_BYTES) {
+      const first = imageBlob.keys().next().value as string;
+      try { URL.revokeObjectURL(imageBlob.get(first) as string); } catch { /* ignore */ }
+      imageBlob.delete(first);
+      blobBytes = Math.max(0, blobBytes - 1);
+    }
     img.src = blobUrl;
   }).catch(() => onFail())).catch(() => onFail());
 }
@@ -547,20 +583,36 @@ function buildCard(anchor: HTMLAnchorElement, kind: 'audio' | 'file', url: strin
 }
 
 function openLightbox(src: string): void {
+  const previous = document.activeElement as HTMLElement | null;
   const lb = el('div', 'zk-lightbox');
+  lb.setAttribute('role', 'dialog');
+  lb.setAttribute('aria-modal', 'true');
+  lb.setAttribute('aria-label', 'Image preview');
   const img = document.createElement('img');
-  img.src = src; img.alt = '';
-  lb.appendChild(img);
-  const close = () => { lb.remove(); document.removeEventListener('keydown', onKey, true); };
+  img.src = src; img.alt = 'Attachment preview';
+  const closeBtn = el('button', 'zk-lightbox-x') as HTMLButtonElement;
+  closeBtn.type = 'button';
+  closeBtn.setAttribute('aria-label', 'Close image preview');
+  closeBtn.innerHTML = svgIcon('x', 18);
+  const close = () => {
+    lb.remove();
+    document.removeEventListener('keydown', onKey, true);
+    previous?.focus?.();
+  };
   const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
-  lb.addEventListener('click', close);
+  lb.addEventListener('click', (e) => { if (e.target === lb || e.target === img || e.target === closeBtn) close(); });
   document.addEventListener('keydown', onKey, true);
+  lb.append(img, closeBtn);
   root().appendChild(lb);
+  closeBtn.focus();
 }
 
 // ---------------------------------------------------------------------------
 // Zen quick sheet
 // ---------------------------------------------------------------------------
+let sheetClose: (() => void) | null = null;
+let modalClose: (() => void) | null = null;
+
 export function openZenSheet(): void {
   const s = get();
   const body = el('div', 'zk-sheet');
@@ -573,6 +625,42 @@ export function openZenSheet(): void {
   dot.innerHTML = s.bridge.base ? 'configured' : 'not learned';
   status.append(statusMain, dot);
   body.appendChild(status);
+
+  // Manual bridge entry / recovery. Auto-learn is the happy path, but the
+  // device must always be recoverable if the page tap is blocked by CSP or a
+  // learned URL goes bad.
+  const setup = el('div', 'zk-field');
+  setup.append(el('label', 'zk-small zk-muted',
+    s.bridge.base ? 'Bridge URL (manual override)' : 'Bridge URL — set this up once on this device'));
+  const baseInput = el('input', 'zk-input') as HTMLInputElement;
+  baseInput.type = 'url';
+  baseInput.value = s.bridge.base || '';
+  baseInput.placeholder = 'https://your-tunnel.ngrok-free.dev';
+  baseInput.autocomplete = 'off';
+  baseInput.spellcheck = false;
+  baseInput.setAttribute('aria-label', 'Zen bridge URL');
+  const saveBtn = button('Save & verify', { kind: 'primary', onClick: async () => {
+    const v = (baseInput.value || '').trim();
+    if (!v) { toast('Enter the bridge URL (the same tunnel origin JanitorAI uses).', 'warn'); return; }
+    if (!/^https?:\/\//i.test(v)) { toast('The bridge URL must start with http:// or https://', 'warn'); return; }
+    saveBtn.disabled = true;
+    const ok = await verifyAndLearn(v.replace(/\/+$/, ''), 'manual');
+    saveBtn.disabled = false;
+    if (ok) {
+      setBridgeDot('ok');
+      toast('Bridge saved and verified', 'info');
+      sheetClose?.();
+      openZenSheet();
+    } else {
+      toast('That URL did not answer like the Zen bridge (/healthz). Check the tunnel.', 'error', 6000);
+    }
+  } });
+  const setupActions = el('div', 'zk-actions');
+  setupActions.append(saveBtn, button('Forget bridge', { icon: 'x', kind: 'ghost', onClick: () => {
+    forgetBridge(); toast('Bridge forgotten. Send one chat message, or enter the URL above.', 'info', 5000); sheetClose?.();
+  } }));
+  setup.append(baseInput, setupActions);
+  body.appendChild(setup);
 
   const mkRow = (title: string, value: string, cls = '') => {
     const r = el('div', 'zk-row');
@@ -597,6 +685,7 @@ export function openZenSheet(): void {
   const actions = el('div', 'zk-actions');
   actions.append(
     button('Test connection', { icon: 'check', kind: 'ghost', onClick: async () => {
+      if (!get().bridge.base) { toast('No bridge configured yet — enter the URL above.', 'warn'); return; }
       const h = await health();
       toast(h.ok ? 'Bridge ok · v' + h.v : 'Bridge unreachable', h.ok ? 'info' : 'error');
     } }),
@@ -613,13 +702,17 @@ export function openZenSheet(): void {
   );
   body.appendChild(actions);
   const manage = el('div', 'zk-field');
-  manage.append(el('span', 'zk-small zk-muted zk-mono', 'Control panel: bridge host :8082/control (loopback only)'));
+  const isRust = typeof s.caps?.v === 'string' && s.caps.v.startsWith('3.');
+  manage.append(el('span', 'zk-small zk-muted zk-mono', isRust
+    ? 'Control panel: bridge host :8082/control (loopback or SSH tunnel only)'
+    : 'Control panel requires the Rust companion · Python rollback active (no panel)'));
   body.appendChild(manage);
   const footer = el('div', 'zk-small zk-muted', 'JanitorKit ' + ((typeof GM_info !== 'undefined' && GM_info?.script?.version) || 'dev') + ' · composer-first multimodal for JanitorAI');
   footer.style.marginTop = '.7rem';
   body.appendChild(footer);
   const m = modal({ title: 'Zen', body });
-  var modalClose: (() => void) | null = m.close;
+  modalClose = m.close;
+  sheetClose = m.close;
 }
 
 export function copyDiagnostics(): void {
@@ -673,7 +766,8 @@ function buildHarness(urlInput: HTMLInputElement): HTMLElement {
   const out = el('div', 'zk-harness-out');
   out.style.display = 'none';
   actions.append(refresh, test);
-  box.append(head, routeLine, warn, actions, out);
+  const note = el('div', 'zk-small zk-muted', 'Test sends one tiny real request through the bridge (costs a few tokens).');
+  box.append(head, routeLine, warn, actions, note, out);
 
   const modelInput = () => $('#proxy-model') as HTMLInputElement | null;
   const keyInput = () => $('#proxy-key') as HTMLInputElement | null;
@@ -707,9 +801,11 @@ function buildHarness(urlInput: HTMLInputElement): HTMLElement {
     }
     if (foreign) {
       slot.textContent = '—';
-      why.textContent = 'this URL is not your Zen bridge';
+      why.textContent = 'not a Zen bridge URL';
       warn.style.display = 'flex';
-      warn.innerHTML = svgIcon('warn', 13) + '<span>Route preview only applies when this proxy URL points at the Zen bridge. Save it, then send a chat; or use the bridge URL JanitorAI already uses.</span>';
+      const msg = 'Route preview only applies when this proxy URL points at the Zen bridge. Save it first, or use the bridge URL JanitorAI is already configured with.';
+      warn.innerHTML = svgIcon('warn', 13) + '<span>' + msg + '</span>';
+      warn.title = msg;
       return;
     }
     slot.textContent = '…'; why.textContent = 'checking';
@@ -718,8 +814,12 @@ function buildHarness(urlInput: HTMLInputElement): HTMLElement {
     if (!d) { slot.textContent = '?'; why.textContent = 'bridge did not answer the preview'; return; }
     slot.textContent = d.slot || 'no route';
     why.textContent = d.reason || '';
-    if (d.warnings && d.warnings.length) { warn.style.display = 'flex'; warn.innerHTML = svgIcon('warn', 13) + '<span>' + escapeHtml(d.warnings.join(' ')) + '</span>'; }
-    else warn.style.display = 'none';
+    if (d.warnings && d.warnings.length) {
+      const msg = d.warnings.join(' ');
+      warn.style.display = 'flex';
+      warn.innerHTML = svgIcon('warn', 13) + '<span>' + escapeHtml(msg) + '</span>';
+      warn.title = msg;
+    } else { warn.style.display = 'none'; warn.title = ''; }
   }
 
   async function runTest(): Promise<void> {

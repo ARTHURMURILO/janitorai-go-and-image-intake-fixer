@@ -40,7 +40,7 @@ together:
    - runs a **self-hosted image store** (`POST /img/upload`, `GET /img/<id>`),
      so the attach button uploads to *your* server (no JanitorAI Media
      Library, no moderation pipeline, no 4-link ella limit).
-2. **`janitorai-image-intake.user.js`**: a Tampermonkey companion (v1.8.0)
+2. **`janitorai-image-intake.user.js`**: a Tampermonkey companion (JanitorKit 2.0)
    that adds attach buttons, drag & drop, and in-chat rendering of image
    links. Pure UX: the bridge works without it.
 
@@ -109,8 +109,8 @@ Once a good URL is learned it is **pinned**: nothing can silently repoint it
 again, not a page script, not another ngrok, not localStorage. On every boot
 the learned URL is re-checked, and one that answers like something else (the
 "learned the wrong server" case) is forgotten automatically so learning can
-start over. You can also forget it yourself: clear the URL field in Advanced
-and Save.
+start over. You can also forget it yourself from the Zen sheet (Forget bridge), or save a URL by
+hand there when auto-learn cannot run (Advanced recovery field).
 
 There is **no token to fetch on the default open store**: `/img/token`
 reports `auth: disabled`, the ⚙ sheet says "open store (no token needed)",
@@ -321,22 +321,24 @@ Restart: `./start-zen-proxy.sh` (kills the old instance first). Logs go to
 
 ## Userscript
 
-- Buttons top-right in chats: 📎 attach · 🔗 paste image link · 🖼 settings.
-- **Drag & drop** (desktop): drop image files anywhere in a chat, or drag an
-  image *link* in from another tab; both paste the markdown at your caret.
-- **Editing a message?** Attach/paste/drop inserts at the caret **inside that
-  message editor** instead of the main input.
-- **Inline rendering**: every image link in a message becomes its image, in
-  place; clicking opens an in-page lightbox. Dead links stay as plain links,
-  and a rotated/removed image never leaves a ghost element behind.
-- Chats only: the renderer refuses to run on profiles, discovery, or the chat
-  list.
-- **Forward mode**: the opt-in "Route other APIs through my bridge" toggle
-  (see above) keeps image intake working when JanitorAI points at an API that
-  is not your tunnel.
-- Settings live under **Advanced** (manual base URL, write-only token field,
-  connection test, verbose log). Mobile-safe: 44px targets, safe-area insets,
-  bottom sheet.
+- **Composer-first**: the paperclip (attach) and Zen buttons live inside the chat composer's
+  control row — no floating cluster. A floating fallback appears only if the composer cannot be
+  found (site change), and it is reported in diagnostics.
+- **Attachment chips** above the input show per-file upload state, remove and retry; the markdown
+  the bridge reads is the source of truth.
+- **Drag & drop / paste**: drop files or an image link anywhere in a chat, or paste an image from
+  the clipboard; insertion respects the caret, including the in-place message editor.
+- **Inline attachment tray**: image links render with a lightbox, audio links render as playable
+  cards, file links as cards; dead links fall back to normal links. Inline reference icons keep the
+  link words. Chats only.
+- **Model-editor route harness**: inside Settings → API settings → proxy configuration, a "Zen
+  route" card previews which bridge slot the URL + model would use (and why), plus an explicit
+  tiny test request through the bridge with the key in the form (never stored or logged).
+- **Zen sheet** (sparkle button): bridge status/version, manual bridge URL save/verify, store mode,
+  attachment kinds, re-learn, capability refresh, redacted diagnostics, privacy-safe page-map
+  capture.
+- Mobile-safe: 44px targets where it matters, safe-area insets, bottom sheet; light/dark follows the
+  site's CSS variables.
 
 ## Security notes
 
@@ -365,8 +367,8 @@ fixes that followed it):
 - Preview fetches use `anonymous: true` (no cookies), enforce an `image/*`
   content type, a 20 MB cap, and never touch private-network hosts.
 - The settings fields are invisible to password managers (no `type=password`,
-  no credential-looking form), so Firefox/Chrome never offer to save your
-  bridge URL and token as a janitorai.com login.
+  no credential-looking form), so browsers never offer to save your bridge URL
+  and token as a janitorai.com login.
 - Auto-learn only trusts nonce-signed events, tunnel/LAN hostnames, and a
   passing `/healthz` probe; a learned URL is pinned so nothing can repoint it.
 - `@connect *` is required because the bridge host is user-specific; the only
