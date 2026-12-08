@@ -265,7 +265,36 @@ div[data-chat-header]{height:56px;flex:0 0 56px;display:flex;align-items:center;
       st.textContent = 'div[data-chat-header]{background:#fff!important;border-color:#00000014!important}._chatInputInner_1ffjz_30{background:#ffffffdd!important;border-color:#7c3aed!important}._messageControls_1iman_64{}._panel_rum1c_2,.thinking-popover,.modal-backdrop{background:#fff!important;color:#1d1b22!important}.msg-text a{color:#6d28d9!important}.chat-back:hover{background:#00000008!important}';
       document.head.appendChild(st);
     }
-    if (state === 'route') modal.classList.add('open');
+    if (state === 'route') {
+      modal.classList.add('open');
+      if (params.get('recos') === '1') setTimeout(() => {
+        const d = document.querySelector('.zk-harness-recos');
+        if (d) d.open = true;
+      }, 700);
+    }
+    if (state === 'long') {
+      setTimeout(() => {
+        const scroller = document.getElementById('scroller');
+        if (!scroller) return;
+        scroller.innerHTML = '';
+        const li = document.createElement('li');
+        li.className = '_messageDisplayWrapper_1iman_2';
+        li.innerHTML = '<div class="_messageContent_1iman_72"><div class="_messageAvatarContainer_1gbf7_271"></div>' +
+          '<div class="_messageBody_1iman_116"><div class="_nameContainer_1gbf7_243"><span class="_nameText_1gbf7_250">Narrator</span></div>' +
+          '<div class="msg-text">The rain had not let up for three days, and the harbor lights smeared across the cobbles like wet paint. ' +
+          'She stopped beneath the awning and listened to the gulls argue over something neither of them could see. ' +
+          'A memory surfaced, half-drowned: the lighthouse keeper\'s laugh, the smell of salt and diesel, the way the door stuck in winter. ' +
+          ' <a href="/mock-bridge/img/mock-1.png?scene=1">Image</a> ' +
+          'The docks were quieter than they should be at this hour. Somewhere behind the warehouses a radio played a song she almost recognized. ' +
+          'She counted the boats twice and got a different number both times. ' +
+          ' <a href="/mock-bridge/img/mock-1.png?scene=2">Image</a> ' +
+          'By the time she reached the end of the pier the rain had thinned to a mist, and the whole world looked like it was holding its breath. ' +
+          ' <a href="/mock-bridge/img/mock-1.png?scene=3">Image</a> ' +
+          'She turned back toward the light.</div></div></div>';
+        scroller.appendChild(li);
+        if (window.JanitorZen) window.JanitorZen.rescan();
+      }, 500);
+    }
     if (state === 'sheet') setTimeout(() => window.JanitorZen && window.JanitorZen.openSettings(), 500);
     if (state === 'chips' || state === 'attached') {
       setTimeout(() => {

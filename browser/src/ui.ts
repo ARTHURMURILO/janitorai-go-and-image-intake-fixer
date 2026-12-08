@@ -224,6 +224,20 @@ const CSS = `
 .zk-harness-preset:hover{opacity:1}
 .zk-harness-preset:focus-visible{opacity:1;outline:2px solid var(--colour-purple-500,#8b5cf6);outline-offset:1px}
 .zk-harness-preset[data-active="1"]{opacity:1;border-color:var(--colour-purple-500,#8b5cf6);background:color-mix(in srgb,var(--colour-purple-600,#7c3aed) 16%,transparent)}
+.zk-harness-recos{border-top:1px solid color-mix(in srgb,var(--colour-text,#ececec) 10%,transparent);padding-top:.35rem}
+.zk-harness-recos summary{cursor:pointer;font-size:10px;opacity:.62;list-style:none;user-select:none}
+.zk-harness-recos summary::-webkit-details-marker{display:none}
+.zk-harness-recos summary::before{content:"\\25B8 ";opacity:.8}
+.zk-harness-recos[open] summary::before{content:"\\25BE "}
+.zk-harness-reco-list{display:flex;flex-direction:column;gap:.3rem;margin-top:.35rem;max-height:190px;overflow:auto;overscroll-behavior:contain}
+.zk-harness-reco{display:flex;flex-direction:column;gap:.15rem;padding:.3rem .4rem;border:1px solid color-mix(in srgb,var(--colour-text,#ececec) 12%,transparent);border-radius:6px;background:color-mix(in srgb,var(--colour-text,#ececec) 4%,transparent)}
+.zk-harness-reco-head{display:flex;align-items:center;gap:.35rem;min-width:0}
+.zk-harness-reco-label{font-size:10px;font-weight:600;flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.zk-harness-reco-btn{background:transparent;border:1px solid color-mix(in srgb,var(--colour-text,#ececec) 18%,transparent);border-radius:5px;color:inherit;font:inherit;font-size:10px;line-height:1;padding:.2rem .35rem;min-height:24px;cursor:pointer;opacity:.8}
+.zk-harness-reco-btn:hover{opacity:1;border-color:var(--colour-purple-500,#8b5cf6)}
+.zk-harness-reco-btn:focus-visible{outline:2px solid var(--colour-purple-500,#8b5cf6);outline-offset:1px}
+.zk-harness-reco-copy{display:inline-flex;align-items:center;justify-content:center;padding:.2rem;min-width:24px}
+.zk-harness-reco-url{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:9.5px;line-height:1.35;opacity:.78;word-break:break-all;white-space:normal}
 .zk-harness-actions{display:flex;gap:.4rem;flex-wrap:wrap;align-items:center}
 .zk-harness-out{margin-top:.2rem;padding:.4rem .5rem;border-radius:6px;background:rgba(0,0,0,.25);font-size:11px;white-space:pre-wrap;word-break:break-word;max-height:120px;overflow:auto}
 /* floating fallback (only if composer cannot be found) */
@@ -246,6 +260,9 @@ const CSS = `
 .zk-ref-label{max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .zk-inline-ref:hover{background:rgba(255,255,255,.14)}
 .zk-attachments{display:flex;flex-wrap:wrap;align-items:flex-start;gap:.4rem;margin:.4rem 0 .2rem}
+.zk-media-row{display:block;margin:.35rem 0}
+.zk-media-row .zk-media{display:inline-flex}
+.zk-media-row .zk-fig{margin:0}
 .zk-fig{display:block;margin:0;max-width:min(100%,460px)}
 .zk-fig img{display:block;max-width:100%;max-height:min(52vh,420px);width:auto;height:auto;object-fit:contain;border-radius:10px;border:1px solid color-mix(in srgb,var(--colour-text,#ececec) 12%,transparent);cursor:zoom-in}
 .zk-lightbox{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.86);padding:24px;cursor:zoom-out}

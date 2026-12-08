@@ -136,6 +136,10 @@ export function editorText(): string {
   return String(el.innerText ?? el.textContent ?? '');
 }
 
+export function setInputValue(el: HTMLInputElement, value: string): void {
+  nativeSet(el, value);
+}
+
 export function setEditorText(text: string): boolean {
   const c = composer();
   const el: any = c.editor;

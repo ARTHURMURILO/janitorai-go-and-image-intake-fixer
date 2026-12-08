@@ -1,5 +1,25 @@
 # Changelog
 
+## JanitorKit 2.1.0 — 2026-12-08
+
+- **Long messages render media where it belongs.** The shared attachment tray put every image at the
+  first link's position; each image/audio/file card now gets its own inline row directly under its
+  own link (verified with a long multi-image message). No more all-pictures-at-the-top.
+- **Cut/paste keeps the real thumbnail.** A chip re-adopted from pasted markdown now re-fetches the
+  source image through the bridge and shows the actual thumbnail instead of a generic icon
+  (cached with the same blob budget as inline message images).
+- **Route-harness presets now assist the real Proxy URL.** Clicking a preset chip rewrites
+  `#proxy-url` to the canonical endpoint (`…/v1/chat/completions`, `…/deepseek/v1/chat/completions`,
+  `…/subq/v1/chat/completions`, …), preserving origin/port; you still click JanitorAI's Save.
+  A collapsible **Recommended proxy URLs** table lists every slot's full URL with **Use** and
+  **Copy**, so switching providers is copy/paste rather than remembering path aliases. Per-path
+  preview editing remains preview-only (it never mutates the form). This also fixes the “special
+  selector is not persistent after refresh” confusion: the persistent field is the Proxy URL itself.
+- Editor input now refreshes attachment chips immediately (was on the 2.5 s poll).
+- Research: [`docs/ASSISTANT.md`](docs/ASSISTANT.md) — the Assistant tab (formatter/editor) design,
+  modelled on `dramaturg`'s agent pane + writer sub-agent (proposal → review hold → Apply/Discard).
+- 15 jsdom tests, `tsc` clean; UI loop 95/100 on the new states.
+
 ## JanitorKit 2.0.3 — 2026-12-02 (larger text documents)
 
 - Inline text-document cap raised from 1 MiB / 120k chars to **10 MiB / 4M chars** (~1M tokens of

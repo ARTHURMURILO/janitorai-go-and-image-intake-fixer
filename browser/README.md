@@ -23,6 +23,8 @@ node $UI audit http://127.0.0.1:4173/ --view 1280x800,390x844
 node $UI shoot http://127.0.0.1:4173/ --out shots/base
 node $UI shoot 'http://127.0.0.1:4173/?state=chips' --out shots/chips
 node $UI shoot 'http://127.0.0.1:4173/?state=route' --out shots/route
+node $UI shoot 'http://127.0.0.1:4173/?state=route&recos=1' --out shots/recos
+node $UI shoot 'http://127.0.0.1:4173/?state=long' --out shots/long
 node $UI shoot 'http://127.0.0.1:4173/?state=doc' --out shots/doc
 node $UI shoot 'http://127.0.0.1:4173/?state=sheet' --out shots/sheet
 node $UI shoot 'http://127.0.0.1:4173/?theme=light' --out shots/light
@@ -32,6 +34,11 @@ The mock page implements the real JanitorAI DOM from the production bundle map
 (`docs/jai/DOM.md`): `[data-chat-composer]`, `textarea._chatTextarea_*`, `li._messageDisplayWrapper_*`,
 the proxy settings modal with `#proxy-url/#proxy-model/#proxy-key`, and a mock Zen bridge on the
 origin + `/mock-bridge/*` so uploads, route preview and the test-chat button work locally.
+
+## Assistant tab research
+
+`../docs/ASSISTANT.md` — a proposal/review-hold assistant that formats and edits the draft, based
+on `dramaturg`'s agent pane + writer sub-agent. Research only; not built.
 
 ## Architecture
 
@@ -45,9 +52,10 @@ origin + `/mock-bridge/*` so uploads, route preview and the test-chat button wor
 - `src/ui.ts` — inline SVG icons, injected CSS (built on the site's CSS variables, light+dark),
   toast, accessible modal with focus trap/escape, buttons.
 - `src/features.ts` — attach pipeline + state machine (uploads for images/audio/PDF, local inline
-  text for readable documents), markdown-derived chips, inline attachment tray (images/audio/playable/
-  file cards), drag & drop, paste, quick sheet, editable proxy-editor route harness (path field +
-  slot presets), diagnostics, floating fallback.
+  text for readable documents), markdown-derived chips (remote thumbnails restored after paste),
+  per-link inline media rows in messages, drag & drop, paste, quick sheet, editable proxy-editor
+  route harness (path field + slot presets that write the real Proxy URL + recommended-URL table),
+  diagnostics, floating fallback.
 - `src/main.ts` — boot, discovery wiring, observers, public `window.JanitorZen` API.
 
 ## Safety rules

@@ -3,7 +3,7 @@
 
 import { get, patch, logDiag, redactedDiagnostics } from './settings.js';
 import { bridgeBase, upload, ensureToken, verifyAndLearn, forgetBridge, health, routePreview, testChat, refreshCapabilities } from './bridge.js';
-import { composer, editorText, insertAtCaret, replaceInEditor, messageRows, $, $$, schedule, isChatPage } from './dom.js';
+import { composer, editorText, insertAtCaret, replaceInEditor, messageRows, $, $$, schedule, isChatPage, setInputValue } from './dom.js';
 import { button, el, modal, root, svgIcon, toast } from './ui.js';
 
 export type Kind = 'image' | 'audio' | 'file' | 'doc';
@@ -104,6 +104,11 @@ export function ensureComposerUi(): void {
     logDiag('ui', 'info', 'composer actions mounted');
   } else {
     composerMounted = true;
+  }
+  const editorEl: any = c.editor;
+  if (editorEl && !editorEl.__zkChipsBound) {
+    editorEl.__zkChipsBound = true;
+    editorEl.addEventListener('input', () => schedule(renderChips, 120));
   }
   ensureChipsHost(c.inner);
   renderChips();
@@ -387,12 +392,8 @@ function chipEl(rec: Attachment): HTMLElement {
   const chip = el('div', 'zk-chip zk-' + rec.state);
   chip.setAttribute('data-zen', 'chip');
   chip.dataset.id = rec.id;
-  if (rec.kind === 'image' && rec.previewUrl) {
-    const img = document.createElement('img');
-    img.src = rec.previewUrl;
-    img.alt = '';
-    img.onerror = () => { img.replaceWith(iconBox(rec.kind)); };
-    chip.appendChild(img);
+  if (rec.kind === 'image' && (rec.previewUrl || rec.remoteUrl)) {
+    chip.appendChild(chipImage(rec));
   } else chip.appendChild(iconBox(rec.kind));
   const meta = el('div', 'zk-chip-meta');
   meta.append(el('span', 'zk-chip-name', rec.name));
@@ -418,6 +419,48 @@ function chipEl(rec: Attachment): HTMLElement {
   x.addEventListener('click', () => removeAttachment(rec));
   chip.appendChild(x);
   return chip;
+}
+
+/**
+ * Thumbnail for an image chip. A freshly uploaded file has a local
+ * `previewUrl`; a chip re-adopted from pasted markdown (cut/paste) only has
+ * the remote URL, so fetch it through the bridge (ngrok needs the GM header)
+ * and cache it exactly like inline message images.
+ */
+function chipImage(rec: Attachment): HTMLElement {
+  const img = document.createElement('img');
+  img.alt = '';
+  img.loading = 'lazy';
+  const fallback = () => { img.replaceWith(iconBox(rec.kind)); };
+  img.addEventListener('error', fallback, { once: true });
+  if (rec.previewUrl) { img.src = rec.previewUrl; return img; }
+  const url = rec.remoteUrl || '';
+  if (!url) { fallback(); return img; }
+  const cached = imageBlob.get(url);
+  if (cached) { rec.previewUrl = cached; img.src = cached; return img; }
+  const isBridge = !!bridgeBase() && url.startsWith(bridgeBase());
+  if (!isBridge) { img.src = url; return img; }
+  import('./gm.js').then(({ gmBytes }) => gmBytes(url).then((r) => {
+    if (!r.bytes || r.status !== 200) throw new Error('fetch failed');
+    const ct = r.headers['content-type'] || 'image/png';
+    if (!/^image\//i.test(ct)) throw new Error('not an image');
+    const blobUrl = URL.createObjectURL(new Blob([r.bytes], { type: ct }));
+    rememberImageBlob(url, blobUrl, r.bytes.byteLength);
+    rec.previewUrl = blobUrl;
+    img.src = blobUrl;
+  }).catch(() => fallback())).catch(() => fallback());
+  return img;
+}
+
+function rememberImageBlob(url: string, blobUrl: string, bytes: number): void {
+  imageBlob.set(url, blobUrl);
+  blobBytes += bytes;
+  while (imageBlob.size > 12 || blobBytes > MAX_BLOB_BYTES) {
+    const first = imageBlob.keys().next().value as string;
+    try { URL.revokeObjectURL(imageBlob.get(first) as string); } catch { /* ignore */ }
+    imageBlob.delete(first);
+    blobBytes = Math.max(0, blobBytes - 1);
+  }
 }
 
 function iconBox(kind: Kind): HTMLElement {
@@ -537,13 +580,11 @@ export function scanMessages(): void {
 
 function fillRow(body: HTMLElement): void {
   const anchors = $$<HTMLAnchorElement>('a[href]', body);
-  const nodes: HTMLElement[] = [];
-  let host: Element | null = null;
-  let count = body.querySelectorAll('.zk-attachments .zk-fig,.zk-attachments .zk-media').length;
+  let count = body.querySelectorAll('.zk-fig,.zk-media').length;
   for (const a of anchors) {
     if (count >= MAX_ROWS) break;
     if (a.dataset.zkDone) continue;
-    if (a.closest('.zk-fig,.zk-media,.zk-attachments')) continue;
+    if (a.closest('.zk-fig,.zk-media,.zk-media-row')) continue;
     const href = a.href || a.getAttribute('href') || '';
     if (!/^https?:\/\//i.test(href)) continue;
     let node: HTMLElement | null = null;
@@ -555,14 +596,11 @@ function fillRow(body: HTMLElement): void {
       node = buildCard(a, 'file', href);
     }
     if (!node) continue;
-    if (!host) {
-      host = a.parentElement || body;
-      if (host === document.body) host = a;
-    }
     a.dataset.zkDone = '1';
-    // replace the raw link text with a small inline reference icon; the tray
-    // below the message carries the actual media (no dangling words, no wide
-    // images breaking the message's text flow).
+    // Keep a small inline reference where the link was, then put that link's
+    // media directly below it. One shared tray used to collect every image at
+    // the first link's position, which made long multi-image messages render
+    // all pictures near the top.
     const kind = node.classList.contains('zk-fig') ? 'image' : (node.querySelector('.zk-media-play') ? 'audio' : 'file');
     const originalText = (a.textContent || '').trim();
     a.dataset.zkText = originalText;
@@ -570,18 +608,12 @@ function fillRow(body: HTMLElement): void {
     a.innerHTML = svgIcon(kind === 'image' ? 'image' : kind === 'audio' ? 'audio' : 'file', 11)
       + (originalText ? '<span class="zk-ref-label">' + escapeHtml(originalText) + '</span>' : '');
     a.title = (kind === 'image' ? 'image' : kind) + ' attachment' + (originalText ? ': ' + originalText : '');
-    nodes.push(node);
+    const row = el('div', 'zk-media-row');
+    row.setAttribute('data-zen', 'media');
+    row.appendChild(node);
+    a.insertAdjacentElement('afterend', row);
     count += 1;
   }
-  if (!nodes.length) return;
-  let tray = body.querySelector(':scope > .zk-attachments') as HTMLElement | null;
-  if (!tray) {
-    tray = el('div', 'zk-attachments');
-    tray.setAttribute('data-zen', 'attachments');
-    const anchorEl = host as Element;
-    anchorEl.insertAdjacentElement('afterend', tray);
-  }
-  for (const n of nodes) tray.appendChild(n);
 }
 
 function buildImage(anchor: HTMLAnchorElement, url: string): HTMLElement {
@@ -592,7 +624,9 @@ function buildImage(anchor: HTMLAnchorElement, url: string): HTMLElement {
   img.loading = 'lazy';
   img.referrerPolicy = 'no-referrer';
   const fail = () => {
+    const row = fig.parentElement;
     fig.remove();
+    if (row && row.classList.contains('zk-media-row')) row.remove();
     anchor.style.display = '';
     anchor.classList.remove('zk-inline-ref');
     anchor.textContent = anchor.dataset.zkText || 'image';
@@ -614,14 +648,7 @@ function loadBridgeImage(url: string, img: HTMLImageElement, onFail: () => void)
     const ct = r.headers['content-type'] || 'image/png';
     if (!/^image\//i.test(ct)) throw new Error('not an image');
     const blobUrl = URL.createObjectURL(new Blob([r.bytes], { type: ct }));
-    imageBlob.set(url, blobUrl);
-    blobBytes += r.bytes.byteLength;
-    while (imageBlob.size > 12 || blobBytes > MAX_BLOB_BYTES) {
-      const first = imageBlob.keys().next().value as string;
-      try { URL.revokeObjectURL(imageBlob.get(first) as string); } catch { /* ignore */ }
-      imageBlob.delete(first);
-      blobBytes = Math.max(0, blobBytes - 1);
-    }
+    rememberImageBlob(url, blobUrl, r.bytes.byteLength);
     img.src = blobUrl;
   }).catch(() => onFail())).catch(() => onFail());
 }
@@ -892,7 +919,13 @@ function buildHarness(urlInput: HTMLInputElement): HTMLElement {
   pathInput.setAttribute('list', listId);
   field.append(labelRow, pathInput, datalist);
   const presetsRow = el('div', 'zk-harness-presets');
-  editor.append(field, presetsRow);
+  const recos = document.createElement('details') as HTMLDetailsElement;
+  recos.className = 'zk-harness-recos';
+  const recosSummary = document.createElement('summary');
+  recosSummary.textContent = 'Recommended proxy URLs (click to copy)';
+  const recosList = el('div', 'zk-harness-reco-list');
+  recos.append(recosSummary, recosList);
+  editor.append(field, presetsRow, recos);
 
   const actions = el('div', 'zk-harness-actions');
   const refresh = button('Check route', { icon: 'retry', kind: 'ghost', onClick: () => previewNow() });
@@ -901,7 +934,7 @@ function buildHarness(urlInput: HTMLInputElement): HTMLElement {
   const out = el('div', 'zk-harness-out');
   out.style.display = 'none';
   actions.append(refresh, test);
-  const note = el('div', 'zk-small zk-muted', 'Path edits are preview-only (your proxy URL is unchanged). Test sends one tiny real request through the bridge (costs a few tokens).');
+  const note = el('div', 'zk-small zk-muted', 'Preset chips rewrite the Proxy URL above — click Save in JanitorAI to keep it. The path field is preview-only. Test sends one tiny real request through the bridge (costs a few tokens).');
   box.append(head, routeLine, warn, editor, actions, note, out);
 
   const modelInput = () => $('#proxy-model') as HTMLInputElement | null;
@@ -926,75 +959,143 @@ function buildHarness(urlInput: HTMLInputElement): HTMLElement {
     dirty = pathInput.value.trim() !== livePath();
     reset.hidden = !dirty;
   };
-  const syncPresets = (): void => {
-    const presets: { value: string; label: string }[] = [{ value: '/v1', label: 'default (OpenCode Go)' }];
+  const proxyOrigin = (): string => {
+    const raw = (urlInput.value || '').trim();
+    try { return new URL(raw, location.href).origin; } catch { /* fall through */ }
+    const base = bridgeBase();
+    try { return base ? new URL(base).origin : location.origin; } catch { return location.origin; }
+  };
+  const fullUrlFor = (path: string): string => {
+    const p = String(path || '/v1').replace(/\/+$/, '');
+    return proxyOrigin() + p + (p.endsWith('/chat/completions') ? '' : '/chat/completions');
+  };
+  interface HarnessPreset { path: string; label: string; slot: string }
+  const buildPresets = (): HarnessPreset[] => {
+    const presets: HarnessPreset[] = [{ path: '/v1', label: 'OpenCode Go (default)', slot: 'opencode' }];
     const slots = get().caps?.slots;
     if (Array.isArray(slots) && slots.length) {
       for (const s of slots) {
         const primary = Array.isArray(s?.paths) ? String(s.paths[0] || '') : '';
         if (!primary) continue;
         presets.push({
-          value: primary.replace(/\/+$/, '') + '/v1',
-          label: `${s?.label || s?.name || 'provider'} · ${s?.name || ''}`.trim(),
+          path: primary.replace(/\/+$/, '') + '/v1',
+          label: String(s?.label || s?.name || 'provider'),
+          slot: String(s?.name || ''),
         });
       }
     } else {
       // Older bridge without the slots table: the built-in routing table.
       presets.push(
-        { value: '/zen/go/v1', label: 'OpenCode Go · opencode' },
-        { value: '/hemmingway/v1', label: 'Hemmingway · hemmingway' },
-        { value: '/deepseek/v1', label: 'DeepSeek · deepseek' },
-        { value: '/xiaomi/v1', label: 'Xiaomi MiMo · xiaomi' },
+        { path: '/zen/go/v1', label: 'OpenCode Go', slot: 'opencode' },
+        { path: '/hemmingway/v1', label: 'Hemmingway', slot: 'hemmingway' },
+        { path: '/deepseek/v1', label: 'DeepSeek', slot: 'deepseek' },
+        { path: '/xiaomi/v1', label: 'Xiaomi MiMo', slot: 'xiaomi' },
       );
     }
+    return presets;
+  };
+
+  const applyPreset = (p: HarnessPreset): void => {
+    const url = fullUrlFor(p.path);
+    setInputValue(urlInput, url);
+    pathInput.value = new URL(url).pathname;
+    dirty = false;
+    reset.hidden = true;
+    updatePresetActive();
+    previewNow();
+    toast('Proxy URL set to ' + p.path + ' — click Save in JanitorAI to keep it.', 'info', 5200);
+  };
+
+  const copyText = (text: string): void => {
+    const done = () => toast('Copied ' + text, 'info', 2400);
+    try {
+      if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+      else fallbackCopy(text, done);
+    } catch { fallbackCopy(text, done); }
+  };
+
+  const buildRecos = (presets: HarnessPreset[]): void => {
+    recosList.textContent = '';
+    const seen = new Set<string>();
+    for (const p of presets) {
+      if (seen.has(p.path)) continue;
+      seen.add(p.path);
+      const url = fullUrlFor(p.path);
+      const row = el('div', 'zk-harness-reco');
+      const head = el('div', 'zk-harness-reco-head');
+      head.append(el('span', 'zk-harness-reco-label', p.label));
+      const use = document.createElement('button') as HTMLButtonElement;
+      use.type = 'button';
+      use.className = 'zk-harness-reco-btn';
+      use.textContent = 'Use';
+      use.title = 'Write this URL into the Proxy URL field above';
+      use.addEventListener('click', () => applyPreset(p));
+      const copy = document.createElement('button') as HTMLButtonElement;
+      copy.type = 'button';
+      copy.className = 'zk-harness-reco-btn zk-harness-reco-copy';
+      copy.title = 'Copy this URL';
+      copy.setAttribute('aria-label', 'Copy proxy URL for ' + p.label);
+      copy.innerHTML = svgIcon('copy', 12);
+      copy.addEventListener('click', () => copyText(url));
+      head.append(use, copy);
+      const code = el('code', 'zk-harness-reco-url', url);
+      code.title = url;
+      row.append(head, code);
+      recosList.appendChild(row);
+    }
+  };
+
+  const syncPresets = (): void => {
+    const presets = buildPresets();
     const seen = new Set<string>();
     datalist.textContent = '';
     presetsRow.textContent = '';
     for (const p of presets) {
-      if (seen.has(p.value)) continue;
-      seen.add(p.value);
+      if (seen.has(p.path)) continue;
+      seen.add(p.path);
       const opt = document.createElement('option');
-      opt.value = p.value;
-      opt.label = p.label;
+      opt.value = p.path;
+      opt.label = p.label + ' · ' + p.slot;
       opt.textContent = p.label;
       datalist.appendChild(opt);
 
       const chip = document.createElement('button') as HTMLButtonElement;
       chip.type = 'button';
       chip.className = 'zk-harness-preset';
-      chip.textContent = p.value;
-      chip.title = p.label + ' — preview this path';
-      chip.setAttribute('aria-label', 'Preview proxy path ' + p.value + ' (' + p.label + ')');
-      chip.dataset.path = p.value;
-      chip.addEventListener('click', () => {
-        pathInput.value = p.value;
-        markDirty();
-        updatePresetActive();
-        previewNow();
-      });
+      chip.textContent = p.path;
+      chip.title = p.label + ' — write this endpoint into the Proxy URL field';
+      chip.setAttribute('aria-label', 'Use proxy path ' + p.path + ' (' + p.label + ')');
+      chip.dataset.path = p.path;
+      chip.addEventListener('click', () => applyPreset(p));
       presetsRow.appendChild(chip);
     }
+    buildRecos(presets);
     updatePresetActive();
   };
   const updatePresetActive = (): void => {
-    const current = normPath(pathInput.value);
+    const live = livePath();
     for (const chip of Array.from(presetsRow.querySelectorAll('.zk-harness-preset')) as HTMLButtonElement[]) {
-      chip.dataset.active = chip.dataset.path === current ? '1' : '0';
+      const p = String(chip.dataset.path || '');
+      chip.dataset.active = p && (live === p || live.startsWith(p + '/')) ? '1' : '0';
     }
   };
 
   const schedulePreview = () => { window.clearTimeout(timer); timer = window.setTimeout(previewNow, 420); };
   pathInput.addEventListener('input', () => { markDirty(); updatePresetActive(); schedulePreview(); });
   pathInput.addEventListener('focus', syncPresets);
+  recos.addEventListener('toggle', () => { if (recos.open) syncPresets(); });
   reset.addEventListener('click', () => {
     pathInput.value = livePath();
     dirty = false;
     reset.hidden = true;
     updatePresetActive();
+    syncPresets();
     previewNow();
   });
   urlInput.addEventListener('input', () => {
     if (!dirty) pathInput.value = livePath();
+    updatePresetActive();
+    if (recos.open) syncPresets();
     schedulePreview();
   });
   modelInput()?.addEventListener('input', schedulePreview);

@@ -174,6 +174,11 @@ bridge also serves the current build at `/intake.user.js` for one-tap installs.
 
 ## 8. Future: the secondary agent
 
+Design research for the first, draft-scoped slice of this agent lives in
+[`ASSISTANT.md`](ASSISTANT.md): an Assistant tab that proposes edits to the composer (never sends
+or saves), with Apply / Discard / Reroll, modelled on `dramaturg`'s agent pane and writer
+sub-agent (proposal → review hold → commit). The chat-wide organiser is phase C of that document.
+
 The plan keeps a human in the loop: a local orchestrator proposes edits/actions, JanitorKit and the
 control panel show them for approval, and only approved parameterised actions run in the page
 (insert text, open a known menu, navigate). The mapping framework and the debug vault are the

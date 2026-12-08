@@ -60,6 +60,13 @@ function makeDom(opts = {}) {
           });
           if (u.includes('/img/token')) return respond(200, { ok: true, token: '', auth: 'disabled' });
           if (u.includes('/img/upload')) return respond(200, { ok: true, url: 'https://bridge.example/img/mock-cat.png', id: 'mock-cat.png', size: 3 });
+          if (u.includes('/img/mock-cat.png')) {
+            const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 0]).buffer;
+            return setTimeout(() => req.onload({
+              status: 200, response: png, responseText: '',
+              responseHeaders: 'content-type: image/png\r\n',
+            }), 5);
+          }
           if (u.includes('/route/preview')) {
             let payload = {};
             try { payload = JSON.parse(req.data || '{}'); } catch { /* ignore */ }
@@ -83,6 +90,10 @@ function makeDom(opts = {}) {
           return respond(404, { error: 'not found' });
         }, 5);
       };
+      try {
+        w.URL.createObjectURL = () => 'blob:mock-' + Math.random().toString(36).slice(2);
+        w.URL.revokeObjectURL = () => {};
+      } catch { /* ignore */ }
       const origRandomUUID = () => 'id-' + Math.random().toString(36).slice(2);
       if (w.crypto) { try { w.crypto.randomUUID = origRandomUUID; } catch { /* read only */ } }
     },
@@ -153,6 +164,49 @@ test('3) image attach: upload -> markdown inserted at caret -> chip rendered -> 
   dom.window.close();
 });
 
+test('3b) cut/paste restores the real thumbnail, not a generic icon', async () => {
+  const { w, dom } = await boot();
+  await waitFor(() => w.JanitorZen, 3000, 'api');
+  const file = new w.File([new Uint8Array([1, 2, 3])], 'cat.png', { type: 'image/png' });
+  w.JanitorZen.attachFiles([file]);
+  const ta = w.document.querySelector('textarea._chatTextarea_1e2lg_1');
+  const md = '![cat.png](https://bridge.example/img/mock-cat.png)';
+  await waitFor(() => ta.value.includes(md), 4000, 'markdown inserted');
+  const thumb0 = await waitFor(() => w.document.querySelector('.zk-chip img'), 3000, 'chip thumbnail');
+  assert.ok(thumb0, 'thumbnail after upload');
+  // simulate cutting the markdown out of the composer
+  ta.value = '';
+  ta.dispatchEvent(new w.Event('input', { bubbles: true }));
+  await waitFor(() => w.document.querySelectorAll('.zk-chip').length === 0, 3000, 'chip pruned');
+  // simulate pasting the same markdown back: the chip must re-fetch the source thumbnail
+  ta.value = md;
+  ta.dispatchEvent(new w.Event('input', { bubbles: true }));
+  const chip2 = await waitFor(() => w.document.querySelector('.zk-chip'), 4000, 'chip back');
+  const thumb = await waitFor(() => chip2.querySelector('img'), 4000, 'thumbnail restored');
+  assert.match(thumb.getAttribute('src') || '', /^blob:/, 'thumbnail comes from the actual source');
+  dom.window.close();
+});
+
+test('3c) multiple attachments render under their own link, not all at the top', async () => {
+  const { w, dom } = await boot();
+  await waitFor(() => w.JanitorZen, 3000, 'api');
+  const row = w.document.createElement('li');
+  row.className = '_messageDisplayWrapper_1iman_2';
+  row.innerHTML = '<div class="_messageBody_1iman_116"><div class="msg-text">alpha <a href="https://example.com/one.mp3">one.mp3</a> beta <a href="https://example.com/two.pdf">two.pdf</a> gamma</div></div>';
+  w.document.querySelector('#scroller').appendChild(row);
+  w.JanitorZen.rescan();
+  await waitFor(() => row.querySelectorAll('.zk-media-row').length === 2, 4000, 'two media rows');
+  const anchors = [...row.querySelectorAll('a.zk-inline-ref')];
+  assert.equal(anchors.length, 2);
+  for (const a of anchors) {
+    assert.equal(a.nextElementSibling?.classList.contains('zk-media-row'), true, 'media row follows its own link');
+  }
+  const order = [...row.querySelectorAll('a.zk-inline-ref,.zk-media-row')].map((e) => e.classList.contains('zk-media-row') ? 'MEDIA' : (e.textContent || '').trim());
+  assert.deepEqual(order, ['one.mp3', 'MEDIA', 'two.pdf', 'MEDIA']);
+  assert.equal(row.querySelector('.zk-attachments'), null, 'no shared tray');
+  dom.window.close();
+});
+
 test('4) inline rendering: images become figures, audio and files become cards, dead links stay links', async () => {
   const { w, dom } = await boot();
   await waitFor(() => w.document.querySelector('.zk-fig img'), 4000, 'image figure');
@@ -164,6 +218,8 @@ test('4) inline rendering: images become figures, audio and files become cards, 
   const anchorEl = [...w.document.querySelectorAll('a[href*="mock-1.png"]')][0];
   assert.ok(anchorEl.classList.contains('zk-inline-ref'), 'original link turned into an inline reference');
   assert.match(anchorEl.textContent || '', /Image/, 'inline reference keeps the link words');
+  assert.equal(anchorEl.nextElementSibling?.classList.contains('zk-media-row'), true, 'media row sits right after its link');
+  assert.equal(w.document.querySelector('.zk-attachments'), null, 'no shared tray');
   dom.window.close();
 });
 
@@ -198,6 +254,18 @@ test('5) route harness: editable proxy path + bridge presets preview the routing
   harness.querySelector('.zk-harness-reset').click();
   await waitFor(() => /opencode/.test(slot.textContent || ''), 4000, 'reset slot');
   assert.equal(pathInput.value, '/v1', 'reset restores the proxy path');
+  // preset chips write the real Proxy URL (assist, never save for the user)
+  const deepChip = [...harness.querySelectorAll('.zk-harness-preset')].find((c) => c.dataset.path === '/deepseek/v1');
+  deepChip.click();
+  await waitFor(() => /deepseek/.test(slot.textContent || ''), 4000, 'preset slot');
+  assert.match(w.document.querySelector('#proxy-url').value, /\/deepseek\/v1\/chat\/completions$/);
+  assert.equal(pathInput.value, '/deepseek/v1/chat/completions');
+  const recoUrls = [...harness.querySelectorAll('.zk-harness-reco-url')].map((e) => e.textContent || '');
+  assert.ok(recoUrls.some((u) => /\/deepseek\/v1\/chat\/completions$/.test(u)), 'recommended URL table: ' + recoUrls.join(','));
+  // put the proxy URL back on the default slot before the bridge test
+  [...harness.querySelectorAll('.zk-harness-preset')].find((c) => c.dataset.path === '/v1').click();
+  await waitFor(() => /opencode/.test(slot.textContent || ''), 4000, 'default slot after preset');
+  assert.match(w.document.querySelector('#proxy-url').value, /\/v1\/chat\/completions$/);
   // test-through-bridge sends to the edited path
   const testBtn = [...harness.querySelectorAll('button')].find((b) => /Test through bridge/.test(b.textContent || ''));
   assert.ok(testBtn, 'test button present');
