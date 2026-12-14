@@ -46,6 +46,25 @@ Proxy config fields seen in the editor: `name`, `apiUrl`, `apiKey`, `model`, `re
 (protocol + supported effort levels + optional default effort), `jailbreakPrompt` (custom prompt),
 `id`. The UI appends `/chat/completions` to the proxy URL when the user clicks the helper button.
 
+### `generateAlpha` suggestion modes (native assistant, 2026-12-14)
+
+Composer “Enhance” and message-editor “Assistant” are not separate endpoints: both are
+`POST /generateAlpha` (SSE) with `generateMode: "SUGGESTION"` in the request body.
+
+- Composer write: `suggestionMode: "write"`, `chatMessages` = all main messages + the draft as
+  `newMessage`, no instruction field. Result streams into the composer; Keep/Regenerate/Discard
+  decides whether it stays.
+- Editor revise: `suggestionMode: "revise"`, `chatMessages` = **only the target message**
+  (the call site passes an empty history array), plus `suggestionPerspective` ("bot"/"user")
+  and `suggestionInstruction` (preset instruction or the ≤500-char Ask text). Both modes also
+  carry `chat.summary` (truncated), `character_id` (card resolved server-side), persona/profile
+  and the full `userConfig` — with a custom proxy that includes the proxy URL/key/model, so
+  native enhance traffic passes through the configured Zen bridge like normal chat.
+- Client context budget before trimming: 80k chars (free) or 4M chars (premium/proxy/router),
+  newest messages kept. `GET /generateAlpha/budget` reports `enhancement_credits` (the
+  enhanced-swipes pool). Server-side prompt assembly for SUGGESTION modes is not in the public
+  bundle.
+
 ## What the bridge relies on
 
 Custom proxies make JanitorAI POST an OpenAI-style `chat/completions` body to the configured URL

@@ -62,6 +62,27 @@ Facts that matter for JanitorKit:
   `textarea[class*="_textarea_p0zr0_"]`) — insertion logic must prefer it over the main composer,
   exactly like the 1.x userscript does, but keyed on these new selectors too.
 
+### Native assistant / enhance (verified from the public bundle, 2026-12-14)
+
+JanitorAI ships two built-in AI editing flows (full write-up: `docs/ASSISTANT.md`):
+
+- **Composer enhance**: sparkle button `_sparkleButton_2rja9_` toggles a command palette;
+  the persona-menu trigger (`_triggerSparkle_sp7uv_`) offers the same actions —
+  “Enhance my draft”, “Write something for me”, “Summarize this chat”. While generating, the
+  composer shows a generating row and then a review row (`_reviewRow_f4qbo_`) with
+  Keep / Regenerate / Discard. All hooks live in the same chunk as the composer
+  (`ScrollToBottom-*.js`); store is `inputStore` (`writeForMe`, `enhancePhase`).
+- **Message-editor Assistant**: an “Assistant” toggle (`_toolsToggle_p0zr0_`) inside
+  `_assistantControls_p0zr0_` opens preset chips (`_preset_p0zr0_`: Shorter, Longer, More
+  dialogue, More descriptive, Fix grammar) and an “Ask for changes” input
+  (`_askRow_p0zr0_`, `_askInput_p0zr0_`, `_askButton_p0zr0_`), with undo/redo
+  (`_history_p0zr0_`), a status line (`_status_p0zr0_`), and an info popover
+  (`_infoButton_p0zr0_`, `_infoPopover_p0zr0_`) that admits the editor model only receives
+  that one message. Results typewriter into `_textarea_p0zr0_`; the user saves with the
+  native Save button — insertion logic must keep preferring this textarea over the composer.
+- **Hold-to-enhance swipes**: `_holdEnhanceButton_6h8aw_` + `_holdTooltip*_6h8aw_` on bot
+  swipe controls (credits-gated “enhanced swipes”; separate from draft enhance).
+
 ## Proxy configuration modal (the model editor)
 
 Opened from app/profile menu → Settings → API settings. The edit form (real DOM hooks):

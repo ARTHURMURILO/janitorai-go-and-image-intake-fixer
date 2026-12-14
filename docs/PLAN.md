@@ -14,7 +14,7 @@ The owner green-lit the plan and asked for an autonomous run. Progress against i
 | **P1 — JanitorKit composer-first UI** | **done (built + mock-verified)** | TypeScript/esbuild bundle, composer attach/Zen buttons, chips, attachment tray (image/lightbox, playable audio, file cards, dead-link restore), model-editor route harness, quick sheet, capability-driven kinds, light/dark tokens, a11y modal, 10 jsdom tests, real-browser mock checks. Awaiting live-site verification by the owner + release push to the userscript channel. |
 | **P2 — Rust companion** | **done + cut over** | `zen` 3.0.2 (axum/tokio/reqwest/image) replaces Flask behind the tunnel: parity contract + golden corpus (99/99 duel checks), 152 tests, image + opt-in audio/file intake, flat-store sha256 dedupe, redacted diagnostics, owner-gated `/debug/*`, loopback control panel (99/100 UI audit), `doctor`/`migrate-store`/`check-config` CLI, SubQ/InferX provider quirk profiles. Python 2.13 remains as the rollback path (`deploy/server/rollback-python.sh`). Follow-ups: full CAS/ETag, richer panel, parallel intake fetches. |
 | **P3 — mapping framework** | **partial (as planned)** | production-bundle extractor (`tools/probe/extract_bundle.py`) + real DOM/API maps (`docs/jai/`) + JanitorKit page-map capture. A live chat-page capture was attempted via an authorized cloned browser session and was blocked by Cloudflare on chat routes (documented in `docs/jai/CAPTURE.md`); it should be done from the user's normal browser when they are back. |
-| **P4/P5 — multimodal polish, agent** | **foundations only** | bridge 2.11 multimodal intake is opt-in and capability-advertised; rendering already supports audio/files; the agent stays future work (human-in-the-loop design in `docs/ARCHITECTURE.md` §8). Assistant-tab research is drafted in [`ASSISTANT.md`](ASSISTANT.md): a formatter/editor pane with proposal → Apply/Discard/Reroll, modelled on `dramaturg`'s agent pane + writer sub-agent. |
+| **P4/P5 — multimodal polish, agent** | **foundations only** | bridge 2.11 multimodal intake is opt-in and capability-advertised; rendering already supports audio/files; the agent stays future work (human-in-the-loop design in `docs/ARCHITECTURE.md` §8). Assistant research is in [`ASSISTANT.md`](ASSISTANT.md): JanitorAI already ships a native composer-enhance + editor-assistant (editor one is context-blind by design); the lean wedge is free instruction + surrounding context + Zen attachments in the same Keep/Regenerate/Discard UX — no sub-agent, no agent pane. |
 
 **Decisions taken autonomously (reviewable):** model-name routing off by default; multimodal kinds
 opt-in per bridge (`MEDIA_AUDIO`/`MEDIA_FILES`) because support is per-model; media rendering and
@@ -515,10 +515,10 @@ need.
 Approval queue, tools, local memory, agent panel, audit log, rate limiting, ToS review. Do not start
 until P3 maps exist and you have decided the model/endpoint story.
 
-Research artifact: [`ASSISTANT.md`](ASSISTANT.md) — an “Assistant” tab that formats/edits the
-composer draft (and later visible chat messages) through explicit proposals (Apply / Discard /
-Reroll), with the review-hold and agent-pane patterns copied from `dramaturg`. No implementation
-work has started.
+Research artifact: [`ASSISTANT.md`](ASSISTANT.md) — JanitorAI's native enhance/assistant flows
+(verified from the public bundle) and a lean design for ours: one streaming call, instruction +
+surrounding context + attachments, Keep/Regenerate/Discard. The earlier dramaturg-style design
+(sub-agent writer, agent pane, review hold) was scrapped as excessive. No implementation yet.
 
 ### Recommended order and parallel tracks
 
