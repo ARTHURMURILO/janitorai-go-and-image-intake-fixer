@@ -6,7 +6,7 @@ import { installTap, tapNonce } from './tap.js';
 import { bridgeBase, verifyAndLearn, refreshCapabilities, ensureToken, autoBind, health, probeLocalStorage } from './bridge.js';
 import { isChatPage, schedule, onRouteChange } from './dom.js';
 import { injectStyles, toast } from './ui.js';
-import { ensureComposerUi, scanMessages, bindDragDrop, bindPaste, ensureRouteHarness, openZenSheet, noteProxyFailure, noteNet, rescanAll, attachFiles, attachmentsSnapshot, setBridgeDot, capturePageMap, downloadCapture, resetAttachments } from './features.js';
+import { ensureComposerUi, scanMessages, bindDragDrop, bindPaste, ensureRouteHarness, ensureAssistantEditor, resetAssistant, noteAuthKey, openZenSheet, noteProxyFailure, noteNet, rescanAll, attachFiles, attachmentsSnapshot, setBridgeDot, capturePageMap, downloadCapture, resetAttachments } from './features.js';
 
 const VERSION = gmInfoVersion();
 let lastKey = '';
@@ -27,11 +27,11 @@ function boot(): void {
   bindPaste();
   bindDragDrop();
   wireObservers();
-  onRouteChange(() => { resetAttachments(); rescanAll(); });
-  subscribe(() => { /* settings changed: cheap rescan */ schedule(() => { ensureComposerUi(); ensureRouteHarness(); }); });
+  onRouteChange(() => { resetAttachments(); resetAssistant(); rescanAll(); });
+  subscribe(() => { /* settings changed: cheap rescan */ schedule(() => { ensureComposerUi(); ensureRouteHarness(); ensureAssistantEditor(); }); });
 
-  schedule(() => { ensureComposerUi(); scanMessages(); ensureRouteHarness(); }, 300);
-  window.setInterval(() => { ensureComposerUi(); scanMessages(); ensureRouteHarness(); }, 2500);
+  schedule(() => { ensureComposerUi(); scanMessages(); ensureRouteHarness(); ensureAssistantEditor(); }, 300);
+  window.setInterval(() => { ensureComposerUi(); scanMessages(); ensureRouteHarness(); ensureAssistantEditor(); }, 2500);
 
   healLearnedBridge();
   window.setTimeout(() => { if (!get().bridge.base) probeLocalStorage().catch(() => { /* no bridge */ }); }, 2500);
@@ -75,6 +75,7 @@ function bindDiscovery(): void {
     const d = (e as CustomEvent).detail || {};
     if (!d.nonce || d.nonce !== tapNonce() || typeof d.key !== 'string') return;
     lastKey = d.key;
+    noteAuthKey(d.key);
     window.clearTimeout(keyProbeTimer);
     keyProbeTimer = window.setTimeout(async () => {
       if (!lastKey || !bridgeBase()) return;

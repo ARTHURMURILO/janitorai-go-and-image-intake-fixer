@@ -133,6 +133,10 @@ div[data-chat-header]{height:56px;flex:0 0 56px;display:flex;align-items:center;
               <div class="_messageBody_1iman_116">
                 <div class="_nameContainer_1gbf7_243"><span class="_nameText_1gbf7_250">You</span></div>
                 <div class="msg-text">I step beneath the awning and look back toward the docks. <a href="https://example.com/docks.png">docks.png</a></div>
+                <div class="_editor_p0zr0_2" id="msg-editor" style="display:none;margin-top:8px">
+                  <div class="_headerActions_p0zr0_19" style="display:flex;gap:6px;align-items:center"><span style="font-size:12px;opacity:.7">Editing message</span></div>
+                  <textarea class="_textarea_p0zr0_66" id="msg-editor-text" style="width:100%;min-height:70px;margin-top:6px">I step beneath the awning and look back toward the docks, wondering whether the rain will ever stop.</textarea>
+                </div>
               </div>
             </div>
           </li>
@@ -301,6 +305,18 @@ div[data-chat-header]{height:56px;flex:0 0 56px;display:flex;align-items:center;
         ta.value = '![harbor.png](https://bridge.example/img/harbor.png) [audio:rain.mp3](https://bridge.example/img/rain.mp3)';
         ta.dispatchEvent(new Event('input', { bubbles: true }));
       }, 300);
+    }
+    if (state === 'edit') {
+      const ed = document.getElementById('msg-editor');
+      if (ed) ed.style.display = 'block';
+      if (params.get('assistant') === '1') setTimeout(() => {
+        const btn = document.querySelector('[data-zen="assistant-toggle"]');
+        if (btn) btn.click();
+        const instr = document.querySelector('.zk-assistant-instr');
+        if (instr) instr.value = 'make it shorter';
+        const model = document.querySelector('.zk-assistant-model');
+        if (model) model.value = 'mock-model';
+      }, 900);
     }
     if (state === 'doc') {
       setTimeout(() => {

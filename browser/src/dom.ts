@@ -136,7 +136,7 @@ export function editorText(): string {
   return String(el.innerText ?? el.textContent ?? '');
 }
 
-export function setInputValue(el: HTMLInputElement, value: string): void {
+export function setInputValue(el: HTMLInputElement | HTMLTextAreaElement, value: string): void {
   nativeSet(el, value);
 }
 
@@ -155,8 +155,14 @@ function messageEditor(): HTMLElement | null {
   // The in-place message editor (when editing an older message) takes priority.
   const el = document.querySelector('textarea[class*="_textarea_p0zr0_"], [class*="_messageDisplayWrapper_"] textarea') as HTMLElement | null;
   if (!el) return null;
-  const st = getComputedStyle(el);
-  if (st.display === 'none' || st.visibility === 'hidden') return null;
+  // JanitorAI unmounts the editor when closed, but never treat a hidden
+  // ancestor (collapsed panel, closed modal) as the active editor.
+  let node: HTMLElement | null = el;
+  while (node && node !== document.body) {
+    const st = getComputedStyle(node);
+    if (st.display === 'none' || st.visibility === 'hidden') return null;
+    node = node.parentElement;
+  }
   return el;
 }
 

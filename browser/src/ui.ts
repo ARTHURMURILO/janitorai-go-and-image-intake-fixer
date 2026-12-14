@@ -225,6 +225,23 @@ const CSS = `
 .zk-harness-preset:focus-visible{opacity:1;outline:2px solid var(--colour-purple-500,#8b5cf6);outline-offset:1px}
 .zk-harness-preset[data-active="1"]{opacity:1;border-color:var(--colour-purple-500,#8b5cf6);background:color-mix(in srgb,var(--colour-purple-600,#7c3aed) 16%,transparent)}
 .zk-harness-recos{border-top:1px solid color-mix(in srgb,var(--colour-text,#ececec) 10%,transparent);padding-top:.35rem}
+.zk-assistant-btn{margin-left:.35rem}
+.zk-assistant-panel{margin:.5rem 0 0;border:1px solid color-mix(in srgb,var(--colour-purple-600,#7c3aed) 45%,transparent);border-radius:10px;background:color-mix(in srgb,var(--colour-purple-600,#7c3aed) 8%,transparent);padding:.6rem .7rem;font-size:12px;display:flex;flex-direction:column;gap:.45rem}
+.zk-assistant-panel[hidden]{display:none}
+.zk-assistant-head{display:flex;align-items:center;gap:.4rem;font-weight:600;font-size:12px}
+.zk-assistant-head .zk-icon{color:var(--colour-thinking-purple,#ad7bf9)}
+.zk-assistant-instr{font-size:12px}
+.zk-assistant-chips{display:flex;flex-wrap:wrap;gap:.3rem}
+.zk-assistant-chip{background:transparent;border:1px solid color-mix(in srgb,var(--colour-text,#ececec) 16%,transparent);border-radius:999px;color:inherit;font:inherit;font-size:10px;line-height:1.2;padding:.2rem .45rem;min-height:24px;cursor:pointer;opacity:.72}
+.zk-assistant-chip:hover{opacity:1}
+.zk-assistant-chip:focus-visible{opacity:1;outline:2px solid var(--colour-purple-500,#8b5cf6);outline-offset:1px}
+.zk-assistant-row{display:flex;gap:.35rem;flex-wrap:wrap;align-items:center}
+.zk-assistant-slot{width:96px;flex:0 0 auto;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px}
+.zk-assistant-model{flex:1 1 120px;min-width:90px;font-size:11px}
+.zk-assistant-key{flex:1 1 110px;min-width:80px;font-size:11px}
+.zk-assistant-status{line-height:1.4}
+.zk-assistant-status.zk-assistant-err{color:var(--colour-stop-text,#ff7878);opacity:1}
+.zk-assistant-out{margin:.2rem 0 0;padding:.5rem .6rem;border-radius:6px;background:rgba(0,0,0,.25);font-size:12px;line-height:1.45;white-space:pre-wrap;word-break:break-word;max-height:220px;overflow:auto}
 .zk-harness-recos summary{cursor:pointer;font-size:10px;opacity:.62;list-style:none;user-select:none}
 .zk-harness-recos summary::-webkit-details-marker{display:none}
 .zk-harness-recos summary::before{content:"\\25B8 ";opacity:.8}

@@ -70,6 +70,19 @@ const server = http.createServer((req, res) => {
     return;
   }
   if ((p === '/v1' || p === '/v1/chat/completions') && req.method === 'POST') {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      let body = {};
+      try { body = JSON.parse(raw || '{}'); } catch { /* ignore */ }
+      if (body.model === 'mock-model') {
+        return json(res, { choices: [{ message: { role: 'assistant', content: 'I duck beneath the awning, glancing back at the docks.' } }] });
+      }
+      return json(res, { error: { message: 'Invalid credential  [zen: routed to opencode because default; model mimo-v2.6-flash | req mock]', type: 'authentication_error' } }, 401);
+    });
+    return;
+  }
+  if (false) {
     return json(res, { error: { message: 'Invalid credential  [zen: routed to opencode because default; model mimo-v2.6-flash | req mock]', type: 'authentication_error' } }, 401);
   }
   if (p === '/dist/janitorai-zen.user.js') {

@@ -34,7 +34,7 @@ function makeDom(opts = {}) {
     beforeParse(w) {
       w.GM_getValue = (k, d) => (k in store ? store[k] : d);
       w.GM_setValue = (k, v) => { store[k] = v; };
-      w.GM_info = { script: { version: '2.0.0-test' } };
+      w.GM_info = { script: { version: '2.2.0-test' } };
       w.GM_xmlhttpRequest = (req) => {
         calls.push({ method: req.method, url: req.url, data: req.data });
         setTimeout(() => {
@@ -84,6 +84,9 @@ function makeDom(opts = {}) {
               warnings: [],
             });
           }
+          if (u.includes('/chat/completions') && String(req.data || '').includes('mock-model')) return respond(200, {
+            choices: [{ message: { role: 'assistant', content: 'I step beneath the awning, glancing back at the docks.' } }],
+          });
           if (u.includes('/chat/completions') || /\/v1$/.test(u)) return respond(401,
             { error: { message: 'Invalid credential  [zen: routed to opencode because default | req mock]', type: 'authentication_error' } },
             { 'x-zen-slot': 'opencode', 'x-zen-route-reason': 'default', 'x-zen-request-id': 'mockreq' });
@@ -291,6 +294,47 @@ test('5b) text documents attach inline: wrapped block in the editor + removable 
   chip.querySelector('.zk-chip-x').click();
   await waitFor(() => !/Attached document/.test(ta.value), 2000, 'doc block removed');
   assert.equal(w.document.querySelectorAll('.zk-chip').length, 0, 'chip removed');
+  dom.window.close();
+});
+
+test('5c) editor assistant: context sent, preview, Keep applies, Discard restores', async () => {
+  const ctx = await boot();
+  const { w, dom, calls } = ctx;
+  await waitFor(() => w.JanitorZen, 3000, 'api');
+  const editor = w.document.querySelector('#msg-editor');
+  editor.style.display = 'block';
+  w.JanitorZen.rescan();
+  const toggle = await waitFor(() => w.document.querySelector('[data-zen="assistant-toggle"]'), 4000, 'assistant toggle');
+  toggle.click();
+  const panel = w.document.querySelector('[data-zen="assistant-panel"]');
+  assert.ok(panel, 'panel shown');
+  assert.equal(panel.hidden, false);
+  assert.match(panel.querySelector('.zk-assistant-head').textContent, /Zen assistant/);
+  const instr = panel.querySelector('.zk-assistant-instr');
+  const model = panel.querySelector('.zk-assistant-model');
+  const key = panel.querySelector('.zk-assistant-key');
+  instr.value = 'make it shorter';
+  model.value = 'mock-model';
+  key.value = 'sk-test-assistant';
+  const edText = w.document.querySelector('#msg-editor-text');
+  const original = edText.value;
+  const sendBtn = [...panel.querySelectorAll('button')].find((b) => /Send/.test(b.textContent || ''));
+  sendBtn.click();
+  const out = await waitFor(() => { const o = panel.querySelector('.zk-assistant-out'); return o && /glancing back/.test(o.textContent || '') ? o : null; }, 6000, 'assistant result');
+  assert.ok(out, 'result previewed');
+  assert.equal(edText.value, original, 'editor untouched before Keep');
+  // the request carried surrounding context (first message) + the target
+  const call = calls.find((c) => String(c.data || '').includes('mock-model'));
+  assert.ok(call, 'assistant request sent');
+  assert.match(call.data, /lantern light catches/, 'previous message in context');
+  assert.match(call.data, /Message being edited/, 'target marked');
+  assert.match(call.data, /make it shorter/, 'instruction sent');
+  const keepBtn = panel.querySelector('.zk-assistant-keep');
+  keepBtn.click();
+  assert.equal(edText.value, 'I step beneath the awning, glancing back at the docks.', 'Keep applies to editor');
+  const discardBtn = [...panel.querySelectorAll('button')].find((b) => /Discard/.test(b.textContent || ''));
+  discardBtn.click();
+  assert.equal(edText.value, original, 'Discard after Keep restores the original');
   dom.window.close();
 });
 

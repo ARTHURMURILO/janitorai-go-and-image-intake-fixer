@@ -22,6 +22,7 @@ export interface ZenSettings {
     version?: string;
   };
   auth: { token: string; storeOpen: boolean };
+  assistant: { slotPath: string; model: string; key: string };
   ui: { placement: 'auto' | 'composer' | 'floating'; previews: boolean };
   kinds: Record<Kind, boolean>;
   caps: any | null;
@@ -33,6 +34,7 @@ const DEFAULTS: ZenSettings = {
   debug: false,
   bridge: { base: '', manual: false, pinned: false },
   auth: { token: '', storeOpen: false },
+  assistant: { slotPath: '/v1', model: '', key: '' },
   ui: { placement: 'auto', previews: true },
   kinds: { image: true, audio: false, file: false },
   caps: null,
@@ -69,6 +71,12 @@ function sanitize(raw: any): ZenSettings {
   if (b.learnedAt) s.bridge.learnedAt = +b.learnedAt;
   if (b.source) s.bridge.source = b.source;
   if (b.version) s.bridge.version = b.version;
+  const as = raw.assistant || {};
+  s.assistant = {
+    slotPath: typeof as.slotPath === 'string' && as.slotPath.trim() ? as.slotPath.trim() : '/v1',
+    model: typeof as.model === 'string' ? as.model : '',
+    key: typeof as.key === 'string' ? as.key : '',
+  };
   const a = raw.auth || {};
   s.auth.token = typeof a.token === 'string' ? a.token : '';
   s.auth.storeOpen = !!a.storeOpen;

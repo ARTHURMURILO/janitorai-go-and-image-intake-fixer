@@ -1,5 +1,22 @@
 # Changelog
 
+## JanitorKit 2.2.0 — 2026-12-14
+
+- **Zen assistant in the message editor, with context.** JanitorAI's native editor Assistant is
+  context-blind by design (its own info popover: “Only this message provides chat context”). The
+  Zen assistant button mounted in the editor header sends the target message **plus surrounding
+  visible messages** and composer attachment tokens through your Zen bridge slot, with a free-text
+  instruction (plus Shorter/Longer/More dialogue/More descriptive/Fix grammar chips). Result is a
+  preview; **Keep** writes the editor textarea (you still press JanitorAI Save), **Regenerate**
+  re-runs, **Discard** restores the original byte-for-byte. No composer duplicate: native composer
+  Enhance already sends history (but has no instruction box), so the editor is where Zen adds value.
+- Settings gain `assistant: { slotPath, model, key }` (key GM-stored, sent only to the learned
+  bridge; empty key falls back to the tapped proxy key). One non-streaming bridge call per run.
+- `messageEditor()` now treats an editor under a hidden ancestor as closed, so a collapsed editor
+  can never hijack composer insertion.
+- Research/design: [`docs/ASSISTANT.md`](docs/ASSISTANT.md) (JanitorAI native findings verified from
+  the public bundle; dramaturg-style v1 scrapped).
+
 ## JanitorKit 2.1.0 — 2026-12-08
 
 - **Long messages render media where it belongs.** The shared attachment tray put every image at the

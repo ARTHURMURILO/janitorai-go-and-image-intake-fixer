@@ -201,6 +201,34 @@ export async function testChat(opts: { path: string; key: string; model: string 
   }
 }
 
+export async function assistantChat(opts: { path: string; model: string; key: string; messages: any[] }): Promise<string | null> {
+  const base = bridgeBase();
+  if (!base) return null;
+  let path = String(opts.path || '/v1').trim();
+  if (!path.startsWith('/')) path = '/' + path;
+  path = path.replace(/\/+$/, '');
+  if (!/\/chat\/completions$/.test(path)) path += '/chat/completions';
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (opts.key) headers['Authorization'] = /^bearer\s/i.test(opts.key) ? opts.key : 'Bearer ' + opts.key;
+  const body = JSON.stringify({ model: opts.model || '', messages: opts.messages, stream: false });
+  try {
+    const r = await gmXhr('POST', base.replace(/\/+$/, '') + path, { timeout: 120000, headers, data: body });
+    const d = parseJson(r.text);
+    const content = d?.choices?.[0]?.message?.content;
+    let text = '';
+    if (typeof content === 'string') text = content;
+    else if (Array.isArray(content)) text = content.map((part: any) => typeof part?.text === 'string' ? part.text : '').join('');
+    if (!r.ok || !text.trim()) {
+      logDiag('bridge', 'warn', 'assistant call failed', { status: r.status, slot: r.headers['x-zen-slot'] });
+      return null;
+    }
+    return text;
+  } catch (e) {
+    logDiag('bridge', 'warn', 'assistant call failed', String(e));
+    return null;
+  }
+}
+
 export async function probeLocalStorage(): Promise<boolean> {
   if (get().bridge.base || get().bridge.pinned) return false;
   const re = /https?:\/\/[^\s"'<>]+/g;

@@ -1,6 +1,10 @@
 # Assistant — opinion, JanitorAI native findings, and the lean design
 
-**Status:** research + lean v2 design, 2026-12-14. Nothing built yet. v1 (2026-12-08) copied
+**Status:** lean v2 implemented editor-first in JanitorKit 2.2.0 (2026-12-14): a "Zen assistant"
+button + panel in the message editor sending surrounding context + instruction + attachment
+tokens through the Zen bridge, with preview → Keep/Regenerate/Discard. The composer twin was
+dropped: JanitorAI's native composer Enhance already sends history, so the editor is the gap.
+v1 (2026-12-08) copied
 `dramaturg` too literally — sub-agent writer, agent pane cards, review-hold machinery, per-role
 prompt store. That is scrapped. This version copies **JanitorAI's own UX** (which turned out to
 already exist) and differentiates only where JanitorAI is deliberately blind: free-form
@@ -213,8 +217,9 @@ take is named to the model on regenerate** (one sentence). That's it.
 
 | phase | scope | gate |
 |---|---|---|
-| **P1** | composer panel (instruction + context + Keep/Regen/Discard), settings row, jsdom tests with a scripted mock model, UI-loop shots | owner tries it on the mock + one live call with their own key |
-| **P2** | message-editor mount (target = edited message, context = neighbours), native Save stays manual | same |
+| **P1** | ~~composer panel~~ dropped (native Enhance already sends history) | — |
+| **P2** | message-editor mount (target = edited message, context = neighbours), native Save stays manual, jsdom test + UI shots | **done in 2.2.0**; live call pending owner key/model entry |
+| **P1.5** | composer instruction box (only if owners miss having one — native has none) | future |
 | **P3 (separate decision)** | chat-wide tidy-up: pick messages, propose rewrites, apply via native editor one-by-one (DOM only) or internal API (needs a logged-in capture + your explicit OK) | not now |
 
 ## 5. Test plan (P1)

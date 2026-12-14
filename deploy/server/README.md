@@ -4,7 +4,7 @@ Current production setup after the 2026-12-02 autonomous build:
 
 ```
 ngrok/cloudflared tunnel -> 127.0.0.1:8081  ~/zen/zen serve (Rust v3.0.2)
-                                     ^        public API + /intake.user.js (JanitorKit 2.1.0)
+                                     ^        public API + /intake.user.js (JanitorKit 2.2.0)
                                      |
                      127.0.0.1:8082 (loopback only)  embedded control panel at /control
 data: ~/Documents/zen-images (kept from the Python bridge, verified by migrate-store)
