@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-pub const VERSION: &str = "3.0.2";
+pub const VERSION: &str = "3.0.3";
 
 pub const DEFAULT_OPENCODE_URL: &str = "https://opencode.ai/zen/go/v1";
 pub const DEFAULT_HEMMINGWAY_URL: &str = "https://hemmingway.io/v1";
@@ -68,6 +68,9 @@ pub struct Config {
     pub error_enrich: bool,
     pub debug_token: String,
     pub debug_ring: usize,
+    /// Upstream idle budget (seconds) for streamed responses; legacy bridge
+    /// parity is 300. Not a cap on total generation time.
+    pub stream_idle_timeout: u64,
 
     pub image_intake: bool,
     pub image_intake_max_images: usize,
@@ -374,6 +377,7 @@ impl Config {
             error_enrich: parse_bool_off(&lookup, "ZEN_ERROR_ENRICH", true),
             debug_token: lookup_env(&lookup, "ZEN_DEBUG_TOKEN").unwrap_or_default(),
             debug_ring: parse_int::<usize>(&lookup, "ZEN_DEBUG_RING", 200)?.max(10),
+            stream_idle_timeout: parse_int::<u64>(&lookup, "ZEN_STREAM_IDLE_TIMEOUT", 300)?.max(1),
 
             image_intake: parse_bool_off(&lookup, "IMAGE_INTAKE", true),
             image_intake_max_images: parse_int(&lookup, "IMAGE_INTAKE_MAX_IMAGES", 4usize)?,

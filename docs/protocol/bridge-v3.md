@@ -35,6 +35,7 @@ All values are read from the process environment at startup (no config file in v
 | `ZEN_ERROR_ENRICH` | `1` | append `[zen: …]` context to upstream JSON error messages |
 | `ZEN_DEBUG_TOKEN` | unset | constant-time token for remote `/debug/*` owner access |
 | `ZEN_DEBUG_RING` | `200` (min 10) | in-memory exchange ring size |
+| `ZEN_STREAM_IDLE_TIMEOUT` | `300` | seconds the upstream may stay silent on a streamed response before the bridge closes it (idle budget, not a cap on total generation time) |
 | `IMAGE_INTAKE` | `1` | master switch for image intake |
 | `IMAGE_INTAKE_MAX_IMAGES` | `4` | max attached images per request |
 | `IMAGE_INTAKE_LAST_N` | `0` | only the last N *eligible* messages (0 = all) |

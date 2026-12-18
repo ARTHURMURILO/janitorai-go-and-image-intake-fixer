@@ -4,6 +4,7 @@
 //! This is the heart of the bridge; it is independent of axum so it can be
 //! tested against a mock upstream and reused by the CLI/self-test.
 
+use std::future::Future;
 use std::net::IpAddr;
 use std::pin::Pin;
 use std::sync::Arc;
@@ -28,6 +29,21 @@ use crate::net::{is_fetchable_public_url, HostResolver};
 use crate::routing::resolve_route;
 
 pub type ByteStream = BoxStream<'static, Result<Bytes, std::io::Error>>;
+
+/// Default upstream idle budget for streamed responses (`ZEN_STREAM_IDLE_TIMEOUT`).
+/// Mirrors the legacy bridge's requests read timeout (10s connect, 300s read):
+/// it is an *idle* budget, not a cap on total generation time. reqwest's
+/// `.timeout()` is a total deadline (it wraps the response body), which used to
+/// cut long streamed generations at 5 minutes mid-reasoning.
+pub const STREAM_IDLE_TIMEOUT: Duration = Duration::from_secs(300);
+/// Total budget for a non-streamed response (legacy bridge: 120s read).
+pub const BUFFERED_TIMEOUT: Duration = Duration::from_secs(120);
+
+enum SendOutcome {
+    Response(reqwest::Response),
+    Failed(reqwest::Error),
+    HeaderTimeout,
+}
 
 /// Incoming public request, extracted from the axum handler.
 #[derive(Debug)]
@@ -391,27 +407,47 @@ impl ProxyEngine {
             let url = parsed_url.clone();
             let method = request.method.clone();
             let body = body.clone();
-            let timeout = if wants_stream {
-                Duration::from_secs(300)
-            } else {
-                Duration::from_secs(120)
-            };
+            let idle_timeout = Duration::from_secs(self.cfg.stream_idle_timeout.max(1));
             async move {
-                client
-                    .request(method, url)
-                    .headers(headers)
-                    .timeout(timeout)
-                    .body(body)
-                    .send()
-                    .await
+                let request = client.request(method, url).headers(headers).body(body);
+                if wants_stream {
+                    // No total timeout for streams: only the wait for headers
+                    // is bounded, then the body gets an idle timeout.
+                    match tokio::time::timeout(idle_timeout, request.send()).await {
+                        Ok(Ok(response)) => SendOutcome::Response(response),
+                        Ok(Err(e)) => SendOutcome::Failed(e),
+                        Err(_) => SendOutcome::HeaderTimeout,
+                    }
+                } else {
+                    match request.timeout(BUFFERED_TIMEOUT).send().await {
+                        Ok(response) => SendOutcome::Response(response),
+                        Err(e) => SendOutcome::Failed(e),
+                    }
+                }
             }
         };
 
         let mut response: Option<reqwest::Response> = match send(upstream.headers.clone()).await {
-            Ok(response) => Some(response),
-            Err(e) => {
+            SendOutcome::Response(response) => Some(response),
+            SendOutcome::Failed(e) => {
                 return self.transport_error_from_reqwest(
                     started, entry, req_id, slot_name, reason, keyfp, e,
+                )
+            }
+            SendOutcome::HeaderTimeout => {
+                return self.transport_error(
+                    started,
+                    entry,
+                    req_id,
+                    slot_name,
+                    reason,
+                    keyfp,
+                    -2,
+                    format!(
+                        "no response headers after {}s",
+                        self.cfg.stream_idle_timeout
+                    ),
+                    &[],
                 )
             }
         };
@@ -453,10 +489,26 @@ impl ProxyEngine {
                 }
                 retried = true;
                 match send(retry_headers).await {
-                    Ok(retry_response) => response = Some(retry_response),
-                    Err(e) => {
+                    SendOutcome::Response(retry_response) => response = Some(retry_response),
+                    SendOutcome::Failed(e) => {
                         return self.transport_error_from_reqwest(
                             started, entry, req_id, slot_name, reason, keyfp, e,
+                        )
+                    }
+                    SendOutcome::HeaderTimeout => {
+                        return self.transport_error(
+                            started,
+                            entry,
+                            req_id,
+                            slot_name,
+                            reason,
+                            keyfp,
+                            -2,
+                            format!(
+                                "no response headers after {}s",
+                                self.cfg.stream_idle_timeout
+                            ),
+                            &[],
                         )
                     }
                 }
@@ -606,6 +658,10 @@ impl ProxyEngine {
                     })
                     .boxed(),
                 captured: Vec::new(),
+                idle: Box::pin(tokio::time::sleep(Duration::from_secs(
+                    self.cfg.stream_idle_timeout.max(1),
+                ))),
+                idle_timeout: Duration::from_secs(self.cfg.stream_idle_timeout.max(1)),
                 entry: Some(entry),
                 diag: self.diag.clone(),
                 started,
@@ -942,6 +998,9 @@ impl ProxyEngine {
 struct CapturedStream {
     inner: ByteStream,
     captured: Vec<u8>,
+    /// Reset on every chunk; fires only when the upstream goes silent.
+    idle: Pin<Box<tokio::time::Sleep>>,
+    idle_timeout: Duration,
     entry: Option<DiagEntry>,
     diag: Arc<Diagnostics>,
     started: Instant,
@@ -985,6 +1044,9 @@ impl Stream for CapturedStream {
                     let take = room.min(chunk.len());
                     this.captured.extend_from_slice(&chunk[..take]);
                 }
+                this.idle
+                    .as_mut()
+                    .reset(tokio::time::Instant::now() + this.idle_timeout);
                 Poll::Ready(Some(Ok(chunk)))
             }
             Poll::Ready(Some(Err(e))) => {
@@ -998,7 +1060,23 @@ impl Stream for CapturedStream {
                 this.finalize();
                 Poll::Ready(None)
             }
-            Poll::Pending => Poll::Pending,
+            Poll::Pending => {
+                if this.idle.as_mut().poll(cx).is_ready() {
+                    let req = this
+                        .entry
+                        .as_ref()
+                        .map(|e| e.req_id.clone())
+                        .unwrap_or_default();
+                    tracing::warn!(
+                        "req={} upstream idle for {}s, closing stream",
+                        req,
+                        this.idle_timeout.as_secs()
+                    );
+                    this.finalize();
+                    return Poll::Ready(None);
+                }
+                Poll::Pending
+            }
         }
     }
 }

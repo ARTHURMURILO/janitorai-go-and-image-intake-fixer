@@ -358,6 +358,107 @@ async fn subq_and_inferx_compat_shims_rewrite_the_upstream_body() {
 }
 
 #[tokio::test]
+async fn proxy_stream_idle_timeout_cuts_a_stalled_upstream() {
+    use futures::{stream, StreamExt};
+    use std::time::Duration;
+
+    // One chunk, then silence forever: the idle budget must end the stream
+    // instead of hanging the client.
+    let addr = spawn_upstream(Router::new().route(
+        "/v1/chat/completions",
+        post(|| async {
+            let chunks: Vec<Result<Bytes, std::io::Error>> =
+                vec![Ok(Bytes::from_static(b"data: a\n\n"))];
+            let first = stream::iter(chunks);
+            let stalled = stream::once(async {
+                tokio::time::sleep(Duration::from_secs(30)).await;
+                Ok::<Bytes, std::io::Error>(Bytes::from_static(b"data: late\n\n"))
+            });
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "text/event-stream")],
+                Body::from_stream(first.chain(stalled)),
+            )
+        }),
+    ))
+    .await;
+    let (cfg, _dir) = test_config(&[
+        ("UPSTREAM_URL", &format!("http://{}/v1", addr)),
+        ("ZEN_STREAM_IDLE_TIMEOUT", "1"),
+    ]);
+    let router = public_router(state_with(cfg, Arc::new(MockFetcher::failing())));
+    let started = std::time::Instant::now();
+    let (status, _, body) = call(
+        router,
+        Method::POST,
+        "/v1/chat/completions",
+        &[
+            ("authorization", "Bearer k"),
+            ("content-type", "application/json"),
+            ("accept", "text/event-stream"),
+        ],
+        r#"{"model":"m","stream":true,"messages":[]}"#,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body_text(&body), "data: a\n\n");
+    assert!(
+        started.elapsed() < Duration::from_secs(15),
+        "idle timeout must close the stream, took {:?}",
+        started.elapsed()
+    );
+}
+
+#[tokio::test]
+async fn proxy_stream_trickling_past_the_idle_budget_is_not_cut() {
+    use futures::{stream, StreamExt};
+    use std::time::Duration;
+
+    // Chunks every 400 ms for ~2.4 s with a 1 s idle budget: a total deadline
+    // would cut this; an idle deadline must not (the regression: long
+    // generations died at the 5-minute total timeout).
+    let addr = spawn_upstream(Router::new().route(
+        "/v1/chat/completions",
+        post(|| async {
+            let chunks = stream::iter(0..6).then(|i| async move {
+                tokio::time::sleep(Duration::from_millis(400)).await;
+                Ok::<Bytes, std::io::Error>(Bytes::from(format!("data: {}\n\n", i)))
+            });
+            (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, "text/event-stream")],
+                Body::from_stream(chunks),
+            )
+        }),
+    ))
+    .await;
+    let (cfg, _dir) = test_config(&[
+        ("UPSTREAM_URL", &format!("http://{}/v1", addr)),
+        ("ZEN_STREAM_IDLE_TIMEOUT", "1"),
+    ]);
+    let router = public_router(state_with(cfg, Arc::new(MockFetcher::failing())));
+    let (status, _, body) = call(
+        router,
+        Method::POST,
+        "/v1/chat/completions",
+        &[
+            ("authorization", "Bearer k"),
+            ("content-type", "application/json"),
+            ("accept", "text/event-stream"),
+        ],
+        r#"{"model":"m","stream":true,"messages":[]}"#,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let text = body_text(&body);
+    assert!(
+        text.contains("data: 5"),
+        "all chunks must arrive, got: {text}"
+    );
+    assert!(!text.contains("late"));
+}
+
+#[tokio::test]
 async fn proxy_stream_passthrough_is_unbuffered_sse() {
     use futures::stream;
     let addr = spawn_upstream(Router::new().route(

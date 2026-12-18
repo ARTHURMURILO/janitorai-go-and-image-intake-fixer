@@ -1,5 +1,16 @@
 # Changelog
 
+## Zen 3.0.3 — 2026-12-18
+
+- **Long streamed generations are no longer cut at 5 minutes.** The Rust companion set reqwest's
+  `.timeout(300s)` on streamed requests; reqwest's timeout is a *total* deadline that also wraps the
+  response body, so a generation still streaming (e.g. a long reasoning pass) was killed mid-stream.
+  Streams now have no total deadline: 300 s applies only while waiting for response headers, and the
+  body gets an **idle** budget (reset on every chunk), matching the legacy Python bridge's
+  `requests` read timeout. New `ZEN_STREAM_IDLE_TIMEOUT` env (default 300 s) tunes it.
+  Proven by two integration tests: a stalled upstream is closed after the idle budget, and a stream
+  that keeps trickling well past that budget in total duration is delivered complete.
+
 ## JanitorKit 2.2.0 — 2026-12-14
 
 - **Zen assistant in the message editor, with context.** JanitorAI's native editor Assistant is

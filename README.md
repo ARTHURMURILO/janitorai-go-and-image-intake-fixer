@@ -323,6 +323,7 @@ as its browser shows your key.
 | `MEDIA_MAX_FILES` | `2` | file/txt parts per request |
 | `MEDIA_TEXT_MAX_CHARS` | `50000` | character cap for extracted text files |
 | `IMAGE_INTAKE_CACHE` | `128` | LRU entries of fetched images |
+| `ZEN_STREAM_IDLE_TIMEOUT` | `300` | streamed-response idle budget in seconds (upstream silence before the bridge closes the stream) |
 | `IMAGE_PUBLIC_HOST` | *(unset)* | public base used in upload URLs; set it, or links come back relative |
 | `IMAGE_UPLOAD_TOKEN` | *(unset = open)* | unset/`off`: open store, no token (default); `on`: generate one and enforce; any other value: enforce that value |
 | `IMAGE_DIR` | `~/Documents/zen-images` | image storage |
